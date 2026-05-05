@@ -2,7 +2,7 @@
 
 > Multi-Strategy · Multi-Agent · Real Yahoo Finance · Streamlit
 
-DataOrca is an AI-powered financial research and trading terminal built with Streamlit. It combines real-time Yahoo Finance data, 7+ trading strategies, multi-agent analysis (TradingAgents architecture), and options trading tools into a single bilingual (EN/中文) dashboard.
+DataOrca integrates **4 independent AI departments** (60+ agents), real-time Yahoo Finance data, 7 trading strategies, multi-agent analysis, options trading, and quantitative factor research into a single bilingual (EN/中文) Streamlit dashboard.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -23,7 +23,7 @@ Open http://localhost:8510
 
 ## 📊 Features
 
-### 9 Interactive Tabs
+### 11 Interactive Tabs
 | Tab | Description |
 |-----|-------------|
 | 📊 **Compare** | 7+ strategies benchmarked against Market Buy & Hold |
@@ -32,6 +32,8 @@ Open http://localhost:8510
 | ⚡ **Optimizer** | 30-parameter combo optimizer for any strategy |
 | 🔄 **Walk-Forward** | Rolling window validation across time periods |
 | 🧠 **Skills Lab** | News sentiment, market prediction, report generation |
+| 📊 **Daily Analysis** | DSA Department — multi-timeframe scoring, 11-strategy router, trend detection |
+| 🧪 **Qlib Lab** | Microsoft Qlib — factor engine (20+ factors), model comparison, signal analysis, QLB-411 beginner guide |
 | 🤖 **TradingAgents** | Full 5-layer multi-agent architecture (Analyst → Debate → Trader → Risk → PM) |
 | 📈 **Option** | LEAPS options signal generator + profit calculator |
 | 📋 **Option List** | Real option chain data from Tiger Trade API |
@@ -72,7 +74,7 @@ app.py (Streamlit Frontend)
 
 ---
 
-## 🤖 Agent Skills (53 Agents · Harness Architecture)
+## 🤖 Agent Skills (60+ Agents · 4 Independent Departments)
 
 | Department | Agents | Skills |
 |-----------|--------|--------|
@@ -80,6 +82,8 @@ app.py (Streamlit Frontend)
 | **Engineering** | ENG-201~215 | Code Inspector, Bug Reproducer, Root Cause, Patch Validator |
 | **QA & Security** | QA-401~403 | Testing, Penetration, Regression Guard |
 | **Trading Strategy** | TRD-300~331 | Research, Strategy, Backtest, Risk, Portfolio, Evolution |
+| **DSA Department** ★ | DSA-400~406 | Multi-timeframe scoring, trend analysis, 11-strategy router, volume, risk |
+| **QLIB Department** ★ | QLB-400~411 | Factor engine (20+), model training, signal analysis, portfolio optimization, beginner interpreter |
 
 ### Engineering Principles (Karpathy-Skills)
 - **Think Before Coding** — Expose assumptions before writing
