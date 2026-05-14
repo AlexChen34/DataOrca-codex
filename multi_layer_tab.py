@@ -1,4 +1,10 @@
 # TAB 12 — Institutional Multi-Layer Theme Dashboard
+@st.cache_data(ttl=600, show_spinner=False)
+def _run_ml_analysis(sd, ed, capital):
+    """Cached scoring backtest — recomputes only when date range changes."""
+    from ai_strategies.scoring_backtest import run_scoring_backtest
+    return run_scoring_backtest(sd, ed, capital)
+
 with t12:
     st.header("Institutional Multi-Layer Theme Dashboard")
 
@@ -16,14 +22,12 @@ with t12:
     if run_ml:
         sd = f"{ml_start}-01-01"; ed = f"{ml_end}-12-31"
         with st.spinner(f"Running Multi-Layer Analysis {ml_start}-{ml_end}..."):
-            from ai_strategies.scoring_backtest import run_all_scoring
-            from ai_strategies import rotation as rot, scoring, themes as th
-            results = run_all_scoring(sd, ed, st.session_state.get("capital", 100000))
-            st.session_state.ml_results = results
+            r = _run_ml_analysis(sd, ed, st.session_state.get("capital", 100000))
+            st.session_state.ml_result = r
 
-    if "ml_results" in st.session_state and st.session_state.ml_results:
-        results = st.session_state.ml_results
-        r1 = results.get(list(results.keys())[0], {})
+    if "ml_result" in st.session_state and st.session_state.ml_result:
+        r = st.session_state.ml_result
+        r1 = r
 
         # ── LAYER 1: Theme Heatmap ──
         st.divider()
@@ -47,6 +51,61 @@ with t12:
             display["avg_score"] = display["avg_score"].apply(lambda x: f"{x:.3f}")
             display["top_score"] = display["top_score"].apply(lambda x: f"{x:.3f}")
             st.dataframe(display, use_container_width=True, hide_index=True, height=500)
+
+        # ── Theme Trend Chart ──
+        st.divider()
+        st.markdown("### Theme Score Trend (Layer 1-2 Evolution)")
+
+        theme_history = r1.get("theme_score_history", [])
+        if theme_history and len(theme_history) >= 3:
+            # Build DataFrame from history
+            th_rows = []
+            for snap in theme_history:
+                d = snap.get("date","")
+                for t in snap.get("themes",[]):
+                    th_rows.append({"date": d, "theme": t["theme"], "score": t["avg_score"]})
+            if th_rows:
+                th_df = pd.DataFrame(th_rows)
+                th_df["date"] = pd.to_datetime(th_df["date"])
+                # Pivot to get theme x date matrix
+                pivot = th_df.pivot_table(values="score", index="date", columns="theme", aggfunc="mean")
+                # Fill missing with interpolation
+                pivot = pivot.interpolate(method="linear", limit=3).fillna(method="bfill").fillna(method="ffill")
+
+                # Show top 8 themes by latest score
+                latest_scores = pivot.iloc[-1].sort_values(ascending=False)
+                top8 = latest_scores.head(8).index.tolist()
+
+                fig_th = go.Figure()
+                from ai_strategies.themes import THEMES
+                for theme_label in top8:
+                    if theme_label not in pivot.columns:
+                        continue
+                    # Find theme key for color
+                    color = "#888888"
+                    for tk, td in THEMES.items():
+                        if td["label"] == theme_label:
+                            color = td.get("color", "#888888")
+                            break
+                    fig_th.add_trace(go.Scatter(
+                        x=pivot.index, y=pivot[theme_label],
+                        mode="lines", name=theme_label,
+                        line=dict(width=2, color=color),
+                        connectgaps=True,
+                    ))
+                fig_th.update_layout(
+                    title="Top 8 Theme Scores Over Time",
+                    template="plotly_dark", height=400,
+                    margin=dict(l=0,r=0,t=35,b=0),
+                    hovermode="x unified",
+                    legend=dict(orientation="h", y=1.15),
+                    xaxis_title="",
+                    yaxis_title="Theme Avg Score (0-1)",
+                )
+                st.plotly_chart(fig_th, use_container_width=True, key="theme_trend_chart")
+                st.caption("Shows how the average 6-factor composite score of each theme's top 3 stocks evolved week by week. Rising lines = theme gaining momentum. Falling = theme losing strength. Crossovers indicate rotation.")
+        else:
+            st.caption("Theme trend chart requires at least 3 weeks of data. Try a wider date range.")
 
         # ── LAYER 2: Rotation Detection ──
         st.divider()
@@ -175,4 +234,4 @@ with t12:
 
     else:
         st.info("Click Run Analysis to activate the Multi-Layer Theme Dashboard.")
-        st.caption("23 AI Themes | 4-Layer Architecture | Rotation Detection | 6-Factor Scoring | 4-Factor Regime | Signal T / Exec T+1 | 0.10% costs/side")
+        st.caption("23 AI Themes | 4-Layer Architecture | 4 Portfolio Types | Theme Discovery | Rotation Detection | 6-Factor Scoring | 4-Factor Regime")

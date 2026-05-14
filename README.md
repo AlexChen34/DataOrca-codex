@@ -13,11 +13,11 @@ DataOrca integrates **4 independent AI departments** (60+ agents), real-time Yah
 ```bash
 git clone https://github.com/AlexChen34/DataOrca.git
 cd DataOrca
-pip install streamlit yfinance plotly pandas numpy tigeropen --break-system-packages
-streamlit run app.py --server.port 8510
+pip install streamlit yfinance plotly pandas numpy ib_insync ibapi --break-system-packages
+streamlit run app.py
 ```
 
-Open http://localhost:8510
+Open http://localhost:8526. This copied workspace includes `.streamlit/config.toml`, so Streamlit defaults to port `8526`.
 
 ---
 
@@ -36,7 +36,7 @@ Open http://localhost:8510
 | 🧪 **Qlib Lab** | Microsoft Qlib — factor engine (20+ factors), model comparison, signal analysis, QLB-411 beginner guide |
 | 🤖 **TradingAgents** | Full 5-layer multi-agent architecture (Analyst → Debate → Trader → Risk → PM) |
 | 📈 **Option** | LEAPS options signal generator + profit calculator |
-| 📋 **Option List** | Real option chain data from Tiger Trade API |
+| 📋 **Option List** | Option chain data via local IBKR TWS/API |
 
 ### Trading Strategies
 - **Trend LEAPS (3x Leverage Sim)** — MA50+MACD trend following with trailing stop
@@ -68,7 +68,7 @@ app.py (Streamlit Frontend)
 │   └── Portfolio Manager (3-vote approval)
 ├── Skills Lab (News RSS · Prediction · Report)
 ├── Options Module (LEAPS signals · Profit calculator)
-├── Tiger Trade API (tiger_client.py · Option chain data)
+├── IBKR TWS/API (ibkr_native.py · Option chain data)
 └── I18N (EN/中文 bilingual)
 ```
 
@@ -115,7 +115,7 @@ app.py (Streamlit Frontend)
 - `yfinance` — Yahoo Finance data
 - `plotly` — Interactive charts
 - `pandas` / `numpy` — Data processing
-- `tigeropen` — Tiger Trade broker API
+- `ib_insync` / `ibapi` — IBKR TWS/API integration
 - SQLite — Trade history persistence
 
 ---
@@ -127,7 +127,7 @@ app.py (Streamlit Frontend)
 - [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) — Karpathy engineering principles
 - [awesome-finance-skills](https://github.com/rkiding/awesome-finance-skills) — Financial analysis skill collection
 - Yahoo Finance data via `yfinance` library
-- Tiger Trade API via `tigeropen` library
+- IBKR TWS/API via `ibapi` / `ib_insync`
 
 ---
 

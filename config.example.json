@@ -4,14 +4,11 @@
     "host": "127.0.0.1",
     "port": 7497,
     "client_id": 1,
-    "account_id": "U4649015"
+    "account_id": "YOUR_IBKR_ACCOUNT_ID"
   },
   "deepseek": {
     "base_url": "https://api.deepseek.com/anthropic",
     "model": "deepseek-v4-pro[1m]"
-  },
-  "tiger": {
-    "_note": "Tiger Trade API removed from codebase — keep credentials here for future use"
   },
   "data": {
     "cache_dir": "./data",

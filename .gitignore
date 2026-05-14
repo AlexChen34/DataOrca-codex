@@ -8,6 +8,7 @@ __pycache__/
 *.env
 config.json
 credentials.json
+tiger_openapi_config*.properties
 secrets/
 *.pem
 *.key

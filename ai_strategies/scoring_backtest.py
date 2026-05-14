@@ -70,6 +70,7 @@ def run_scoring_backtest(start_date='2018-01-01', end_date='2026-05-12',
     equity_curve = []; trades_log = []; regime_history = []
     pending_orders: List[ex.PendingOrder] = []
     scoring_snapshots = []
+    theme_score_history = []  # Track theme scores over time for trend chart
     last_refresh_bucket = None
 
     for w_idx, w_date in enumerate(weekly_dates):
@@ -138,13 +139,27 @@ def run_scoring_backtest(start_date='2018-01-01', end_date='2026-05-12',
 
         # Theme-level aggregation + rotation detection
         theme_scores = rot.compute_theme_scores(scored_df)
-        if w_idx > 0 and "prev_theme_scores" in dir():
-            rot_result = rot.detect_rotation(prev_theme_scores, theme_scores)
-            scored_df = rot.apply_rotation_tags(scored_df, rot_result.get("stock_tags", {}))
+
+        # Save theme scores every week for trend chart
+        theme_score_history.append({
+            'date': w_date_str,
+            'themes': theme_scores[['theme','avg_score','theme_key']].to_dict('records')
+        })
+
+        # Rotation detection (requires 2 weeks of data)
+        if w_idx > 0 and len(theme_score_history) >= 2:
+            prev = pd.DataFrame(theme_score_history[-2]['themes'])
+            if 'theme_key' in prev.columns and 'avg_score' in prev.columns:
+                prev = prev.rename(columns={'avg_score': 'prev_score'})
+                curr = theme_scores[['theme_key','avg_score']]
+                rot_result = rot.detect_rotation(prev, curr)
+                scored_df = rot.apply_rotation_tags(scored_df, rot_result.get("stock_tags", {}))
+            else:
+                rot_result = {"accelerating":[], "decelerating":[], "rotation_active":False,
+                              "rotation_signals":[], "stock_tags":{}}
         else:
             rot_result = {"accelerating":[], "decelerating":[], "rotation_active":False,
                           "rotation_signals":[], "stock_tags":{}}
-        prev_theme_scores = theme_scores
 
         # Hierarchical selection (Section 7)
         selected = scoring.select_candidates(scored_df, max_positions)
@@ -265,6 +280,7 @@ def run_scoring_backtest(start_date='2018-01-01', end_date='2026-05-12',
         'scoring_snapshots': scoring_snapshots,
         'latest_scored': latest_scored,
         'latest_theme_scores': rot.compute_theme_scores(pd.DataFrame(latest_scored)) if latest_scored else [],
+        'theme_score_history': theme_score_history,
         'rotation_signals': rot_result.get("rotation_signals", []),
         'accelerating': rot_result.get("accelerating", []),
         'decelerating': rot_result.get("decelerating", []),

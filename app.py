@@ -1,4 +1,4 @@
-"""DataOrca v2.5 — 11-Tab Bilingual Terminal"""
+"""DataOrca v2.6 — institutional grouped trading terminal."""
 import streamlit as st, pandas as pd, numpy as np, plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
@@ -6,7 +6,7 @@ from pathlib import Path
 import math, os, time
 try: import yfinance as yf
 except: pass
-st.set_page_config(page_title="DataOrca v2.5", layout="wide", page_icon="🐋")
+st.set_page_config(page_title="DataOrca v2.6", layout="wide", page_icon="🐋")
 
 _DATA_DIR = Path(__file__).parent / 'data'
 _DATA_DIR.mkdir(exist_ok=True)
@@ -601,8 +601,8 @@ def au():
         _run_strategies()
 
 # ═══ UI ═══
-st.title('🐋 DataOrca Terminal v2.4')
-st.caption('8-Tab · Bilingual · Real Yahoo Finance Data')
+st.title('🐋 DataOrca Institutional Trading Terminal v2.6')
+st.caption('Professional workflow · Single-stock decisioning · Portfolio rotation · Specialist analysis labs')
 
 with st.sidebar:
     lang=st.selectbox('🌐',['en','zh'],index=0 if st.session_state.lang=='en' else 1,format_func=lambda x:'EN' if x=='en' else '中文',label_visibility='collapsed',key='lang_select')
@@ -624,16 +624,69 @@ with st.sidebar:
     if st.button(L('run'),use_container_width=True,type='primary'): st.session_state.last_data_hash=''; st.session_state.last_strat_hash=''; au()
     if st.session_state.data is not None:
         st.divider(); st.caption(L('data_pts').format(len(st.session_state.data)))
+    if st.button('Refresh data cache', use_container_width=True):
+        _refresh_all_data.clear()
+        with st.spinner('Refreshing cached market data...'):
+            _refresh_all_data()
+        st.success('Data refresh check complete')
+    st.divider()
+    st.markdown("**Workflow Map**")
+    st.caption("1. Single Stock: signal, chart, trades, daily risk")
+    st.caption("2. Validation: optimizer, walk-forward, Top 10")
+    st.caption("3. Options: LEAPS idea, chain, Greeks")
+    st.caption("4. Portfolio: theme rotation, scoring, allocation")
+    st.caption("5. Research Labs: factors, agents, reports")
 
 if st.session_state.data is None: au()
 
-# Auto-refresh all parquet data to latest (once per hour, silent)
-_refresh_all_data()
+WORKSPACES = {
+    "Single Stock Desk": [
+        ("compare", L('compare')),
+        ("charts", L('charts')),
+        ("trades", L('trades_tab')),
+        ("daily_analysis", L('daily_analysis')),
+    ],
+    "Strategy Validation": [
+        ("optimize", L('optimize')),
+        ("walk_forward", L('wf')),
+        ("top10", L('top10lab')),
+    ],
+    "Options & Execution": [
+        ("option", L('option')),
+        ("option_chain", L('optlist')),
+    ],
+    "Portfolio & Themes": [
+        ("ai_thematic", L('aithematic')),
+        ("ai_scoring", "AI Scoring Lab"),
+        ("multi_layer", "Multi-Layer Dashboard"),
+    ],
+    "Research Labs": [
+        ("qlib", L('qlib_lab')),
+        ("agents", L('agents')),
+        ("skills", L('skills')),
+    ],
+}
+WORKSPACE_CAPTIONS = {
+    "Single Stock Desk": "Ticker-level decision workspace: benchmark, chart, fills, and daily risk review.",
+    "Strategy Validation": "Evidence workspace: tune parameters, test out-of-sample behavior, and compare basket strategies.",
+    "Options & Execution": "Execution workspace: option structure, chain detail, and Greeks.",
+    "Portfolio & Themes": "Portfolio workspace: AI themes, institutional scoring, rotation, regime, and allocation.",
+    "Research Labs": "Specialist analysis workspace: factor research, agents, news, forecasts, and reports.",
+}
 
-t0,t1,t2,t3,t4,t5,t5b,t5c,t6,t7,t8,t9,t10,t11,t12=st.tabs([L('compare'),L('charts'),L('trades_tab'),L('optimize'),L('wf'),L('skills'),L('daily_analysis'),L('qlib_lab'),L('agents'),L('option'),L('optlist'),L('top10lab'),L('aithematic'),'🏆 AI Scoring Lab','📊 Multi-Layer Dashboard'])
+active_workspace = st.radio("Workspace", list(WORKSPACES.keys()), horizontal=True, label_visibility="collapsed")
+st.caption(WORKSPACE_CAPTIONS[active_workspace])
+page_label_map = dict(WORKSPACES[active_workspace])
+active_page = st.radio(
+    "Page",
+    list(page_label_map.keys()),
+    horizontal=True,
+    label_visibility="collapsed",
+    format_func=lambda page_id: page_label_map[page_id],
+)
 
 # TAB 0
-with t0:
+if active_page == "compare":
     if st.session_state.strat_ret:
         an=[n for n in S if S[n] is not None]
         ast={n:st.session_state.strat_ret[n] for n in an if n in st.session_state.strat_ret}
@@ -658,7 +711,7 @@ with t0:
                     with cs[i%3]: st.subheader(n); st.metric('Return',f"{s['ret']:.1f}%")
 
 # TAB 1
-with t1:
+if active_page == "charts":
     if st.session_state.data is not None:
         d=st.session_state.data; strat=st.selectbox('Signals',list(S.keys()),key='cs')
         fig=make_subplots(rows=5,cols=1,shared_xaxes=True,vertical_spacing=0.03,row_heights=[0.4,0.15,0.15,0.15,0.15],subplot_titles=("Price","Volume","MACD","RSI","KDJ"))
@@ -688,7 +741,7 @@ with t1:
         st.plotly_chart(fig,use_container_width=True)
 
 # TAB 2
-with t2:
+if active_page == "trades":
     if st.session_state.trades:
         strat=st.selectbox('Strategy',list(st.session_state.trades.keys()),key='ts')
         if strat in st.session_state.trades:
@@ -700,7 +753,7 @@ with t2:
             st.download_button('CSV',tdf.to_csv(index=False),f"{strat}_trades.csv")
 
 # TAB 3
-with t3:
+if active_page == "optimize":
     if st.session_state.data is not None:
         st.subheader('Parameter Optimizer')
         os_=[n for n in S if S[n] is not None and not n.startswith('🥇')]
@@ -714,7 +767,7 @@ with t3:
             odf=pd.DataFrame(st.session_state.opt_results); st.dataframe(odf,use_container_width=True)
 
 # TAB 4
-with t4:
+if active_page == "walk_forward":
     if st.session_state.data is not None:
         st.subheader('Walk-Forward')
         strat=st.selectbox('Strategy',[n for n in S if S[n] is not None],key='ws')
@@ -725,7 +778,7 @@ with t4:
             wfdf=pd.DataFrame(st.session_state.wf_results); st.dataframe(wfdf,use_container_width=True)
 
 # TAB 5
-with t5:
+if active_page == "skills":
     st.header('🧠 Skills Lab')
     pg=st.radio('Section',['📰 News','🔮 Prediction','📝 Report'],horizontal=True,label_visibility='collapsed')
     if pg.startswith('📰'):
@@ -763,7 +816,7 @@ with t5:
         if 'report' in st.session_state: st.code(st.session_state['report'],language='markdown')
 
 # TAB 5b — Daily Stock Analysis (ZhuLinsen/daily_stock_analysis)
-with t5b:
+if active_page == "daily_analysis":
     st.header('📊 Daily Stock Analysis — DSA Department')
     st.caption('Multi-timeframe Scoring · Strategy Router · Risk · ZhuLinsen/daily_stock_analysis')
     if st.session_state.data is not None:
@@ -842,7 +895,7 @@ with t5b:
     else: st.info('Load trading data first')
 
 # TAB 5c — Qlib Lab (microsoft/qlib integration)
-with t5c:
+if active_page == "qlib":
     st.header('🧪 Qlib Lab — AI Quantitative Platform')
     st.caption('Factor Engine · Model Comparison · Signal Analysis · Microsoft Qlib')
 
@@ -1012,7 +1065,7 @@ with t5c:
         st.info('Load trading data first')
 
 # TAB 6 — Full TradingAgents Architecture (TauricResearch/TradingAgents)
-with t6:
+if active_page == "agents":
     st.header('🤖 TradingAgents — Full Multi-Agent Architecture')
     st.caption('5 Layers: Analyst Team(4) · Researcher Debate · Trader · Risk(3 profiles) · Portfolio Manager')
 
@@ -1152,24 +1205,27 @@ with t6:
         st.info('Load trading data first using the sidebar')
 
 # TAB 7
-with t7:
+if active_page == "option":
     st.header('📈 Options')
 
-    # IBKR Connection Status
-    ibkr_ok=False; ibkr_err=''
-    try:
-        import sys; from io import StringIO
-        _old = sys.stdout; sys.stdout = StringIO()
+    if st.button('Check IBKR TWS Connection', use_container_width=True):
+        ibkr_ok=False; ibkr_err=''
         try:
-            from ibkr_native import connect as ibkr_connect
-            ibkr_ok=ibkr_connect() is not None
-        finally: sys.stdout = _old
-    except Exception as e: ibkr_err=str(e)
-    if ibkr_ok:
+            import sys; from io import StringIO
+            _old = sys.stdout; sys.stdout = StringIO()
+            try:
+                from ibkr_native import connect as ibkr_connect
+                ibkr_ok=ibkr_connect() is not None
+            finally: sys.stdout = _old
+        except Exception as e: ibkr_err=str(e)
+        st.session_state['ibkr_status'] = {'ok': ibkr_ok, 'err': ibkr_err}
+
+    ibkr_status = st.session_state.get('ibkr_status')
+    if ibkr_status and ibkr_status.get('ok'):
         st.success('🔗 IBKR TWS Connected — live stock + options data available')
-    else:
-        err_txt = f' ({ibkr_err})' if ibkr_err else ''
-        with st.expander(f'💡 IBKR TWS not detected{err_txt} — Click for Setup Guide', expanded=True):
+    elif ibkr_status:
+        err_txt = f" ({ibkr_status.get('err')})" if ibkr_status.get('err') else ''
+        with st.expander(f'💡 IBKR TWS not detected{err_txt} — Click for Setup Guide', expanded=False):
             st.markdown('''
 ### IBKR TWS API Setup (3 minutes)
 
@@ -1192,6 +1248,8 @@ python -c "from ib_insync import *; ib=IB(); ib.connect('127.0.0.1',7497,clientI
 
 **After setup:** Refresh this page. "🔗 IBKR TWS Connected" will appear. IBKR data will be available in Option List tab.
             ''')
+    else:
+        st.caption('IBKR status is checked only when requested to keep this page fast.')
 
     if st.session_state.data is not None:
         last=st.session_state.data.iloc[-1]
@@ -1226,27 +1284,9 @@ def _fmt_iv(val):
     except: return str(val)
 
 # TAB 8
-with t8:
+if active_page == "option_chain":
     st.header('📋 Option Chain')
-
-    ibkr_avail = False
-    try:
-        import os, sys
-        from io import StringIO
-        _old_stdout = sys.stdout
-        sys.stdout = StringIO()  # suppress TWS connection noise
-        try:
-            from ibkr_native import (connect as _ib_connect,
-                                     get_option_chain as _ib_chain,
-                                     get_option_model_batch as _ib_model)
-            ibkr_avail = _ib_connect() is not None
-        finally:
-            sys.stdout = _old_stdout
-    except Exception:
-        pass
-
-    if not ibkr_avail:
-        st.warning('IBKR TWS not connected. Start TWS, enable API on port 7497.')
+    st.caption('IBKR is contacted only after Load Options is clicked.')
 
     c1, c2 = st.columns([4, 1])
     with c1:
@@ -1258,6 +1298,26 @@ with t8:
 
     if load_btn and otk:
         with st.spinner(f'Loading {otk} option chain...'):
+            ibkr_avail = False
+            try:
+                import sys
+                from io import StringIO
+                _old_stdout = sys.stdout
+                sys.stdout = StringIO()
+                try:
+                    from ibkr_native import (connect as _ib_connect,
+                                             get_option_chain as _ib_chain,
+                                             get_option_model_batch as _ib_model)
+                    ibkr_avail = _ib_connect() is not None
+                finally:
+                    sys.stdout = _old_stdout
+            except Exception as e:
+                st.error(f'IBKR client failed to initialize: {e}')
+
+            if not ibkr_avail:
+                st.error('IBKR TWS not connected. Start TWS, enable API on port 7497, then click Load Options again.')
+                st.stop()
+
             # --- check disk cache for chain structure ---
             opt_fpath = _DATA_DIR / f'{otk}_options.parquet'
             chain_cached = None
@@ -1488,7 +1548,7 @@ with t8:
                         st.info('Load trading data first (sidebar → Run All Strategies) to enable chart.')
 
 # TAB 9 — Top 10 Strategy Lab
-with t9:
+if active_page == "top10":
     st.markdown('## Top 10 Strategy Lab' if st.session_state.lang=='en' else '## Top 10 策略实验室')
 
     # Year range + run controls
@@ -1597,7 +1657,7 @@ with t9:
         st.info('Top 10 strategies run automatically with "Run All Strategies".')
 
 # TAB 10 — AI Thematic Momentum Rotation
-with t10:
+if active_page == "ai_thematic":
     st.header(L('aithematic') + (' Momentum Rotation' if st.session_state.lang=='en' else ' 动量轮动'))
 
     # Date range + Run controls
@@ -1839,7 +1899,7 @@ with t10:
         st.caption('Strategy: 6 AI themes, 17 tickers, weekly weighted-momentum ranking (Top 3), QQQ+SMH regime filter, DITM call overlay')
 
 # TAB 11 — AI Scoring Lab (Institutional Rotation Engine)
-with t11:
+if active_page == "ai_scoring":
     st.header("AI Scoring Lab")
 
     c1, c2, c3 = st.columns([1.5, 1.5, 1])
@@ -1987,7 +2047,13 @@ with t11:
         st.caption("23 AI Themes | 6-Factor Composite | Hierarchical Theme Ranking | 4-Factor Equal-Weight Regime | Signal T / Exec T+1 | 0.10% costs/side")
 
 # TAB 12 — Institutional Multi-Layer Theme Dashboard
-with t12:
+@st.cache_data(ttl=600, show_spinner=False)
+def _run_ml_analysis(sd, ed, capital):
+    """Cached scoring backtest — recomputes only when date range changes."""
+    from ai_strategies.scoring_backtest import run_scoring_backtest
+    return run_scoring_backtest(sd, ed, capital)
+
+if active_page == "multi_layer":
     st.header("Institutional Multi-Layer Theme Dashboard")
 
     c1, c2, c3 = st.columns([1.5, 1.5, 1])
@@ -2004,14 +2070,12 @@ with t12:
     if run_ml:
         sd = f"{ml_start}-01-01"; ed = f"{ml_end}-12-31"
         with st.spinner(f"Running Multi-Layer Analysis {ml_start}-{ml_end}..."):
-            from ai_strategies.scoring_backtest import run_all_scoring
-            from ai_strategies import rotation as rot, scoring, themes as th
-            results = run_all_scoring(sd, ed, st.session_state.get("capital", 100000))
-            st.session_state.ml_results = results
+            r = _run_ml_analysis(sd, ed, st.session_state.get("capital", 100000))
+            st.session_state.ml_result = r
 
-    if "ml_results" in st.session_state and st.session_state.ml_results:
-        results = st.session_state.ml_results
-        r1 = results.get(list(results.keys())[0], {})
+    if "ml_result" in st.session_state and st.session_state.ml_result:
+        r = st.session_state.ml_result
+        r1 = r
 
         # ── LAYER 1: Theme Heatmap ──
         st.divider()
@@ -2035,6 +2099,61 @@ with t12:
             display["avg_score"] = display["avg_score"].apply(lambda x: f"{x:.3f}")
             display["top_score"] = display["top_score"].apply(lambda x: f"{x:.3f}")
             st.dataframe(display, use_container_width=True, hide_index=True, height=500)
+
+        # ── Theme Trend Chart ──
+        st.divider()
+        st.markdown("### Theme Score Trend (Layer 1-2 Evolution)")
+
+        theme_history = r1.get("theme_score_history", [])
+        if theme_history and len(theme_history) >= 3:
+            # Build DataFrame from history
+            th_rows = []
+            for snap in theme_history:
+                d = snap.get("date","")
+                for t in snap.get("themes",[]):
+                    th_rows.append({"date": d, "theme": t["theme"], "score": t["avg_score"]})
+            if th_rows:
+                th_df = pd.DataFrame(th_rows)
+                th_df["date"] = pd.to_datetime(th_df["date"])
+                # Pivot to get theme x date matrix
+                pivot = th_df.pivot_table(values="score", index="date", columns="theme", aggfunc="mean")
+                # Fill missing with interpolation
+                pivot = pivot.interpolate(method="linear", limit=3).fillna(method="bfill").fillna(method="ffill")
+
+                # Show top 8 themes by latest score
+                latest_scores = pivot.iloc[-1].sort_values(ascending=False)
+                top8 = latest_scores.head(8).index.tolist()
+
+                fig_th = go.Figure()
+                from ai_strategies.themes import THEMES
+                for theme_label in top8:
+                    if theme_label not in pivot.columns:
+                        continue
+                    # Find theme key for color
+                    color = "#888888"
+                    for tk, td in THEMES.items():
+                        if td["label"] == theme_label:
+                            color = td.get("color", "#888888")
+                            break
+                    fig_th.add_trace(go.Scatter(
+                        x=pivot.index, y=pivot[theme_label],
+                        mode="lines", name=theme_label,
+                        line=dict(width=2, color=color),
+                        connectgaps=True,
+                    ))
+                fig_th.update_layout(
+                    title="Top 8 Theme Scores Over Time",
+                    template="plotly_dark", height=400,
+                    margin=dict(l=0,r=0,t=35,b=0),
+                    hovermode="x unified",
+                    legend=dict(orientation="h", y=1.15),
+                    xaxis_title="",
+                    yaxis_title="Theme Avg Score (0-1)",
+                )
+                st.plotly_chart(fig_th, use_container_width=True, key="theme_trend_chart")
+                st.caption("Shows how the average 6-factor composite score of each theme's top 3 stocks evolved week by week. Rising lines = theme gaining momentum. Falling = theme losing strength. Crossovers indicate rotation.")
+        else:
+            st.caption("Theme trend chart requires at least 3 weeks of data. Try a wider date range.")
 
         # ── LAYER 2: Rotation Detection ──
         st.divider()
@@ -2083,12 +2202,10 @@ with t12:
                 if val >= 0.60: return "background-color: rgba(68,136,255,0.2); color: #89b4fa"
                 if val >= 0.45: return "background-color: rgba(255,221,0,0.15); color: #f9e2af"
                 return "color: #6c7086"
-            display_cols = ["ticker","final_score","mom_score","rs_score","earnings_score",
+            dc = ["ticker","final_score","mom_score","rs_score","earnings_score",
                 "ai_exposure_score","flow_score","vol_quality_score","themes","rank"]
-            if "rotation_tags" in sdf.columns:
-                display_cols.append("rotation_tags")
-            display = sdf[display_cols]
-            display = display.head(25)
+            if "rotation_tags" in sdf.columns: dc.append("rotation_tags")
+            display = sdf[dc].head(25)
             styled = display.style.applymap(score_color, subset=["final_score"]).format({
                 "final_score":"{:.3f}","mom_score":"{:.3f}","rs_score":"{:.3f}",
                 "earnings_score":"{:.3f}","ai_exposure_score":"{:.3f}",
@@ -2166,7 +2283,7 @@ with t12:
 
     else:
         st.info("Click Run Analysis to activate the Multi-Layer Theme Dashboard.")
-        st.caption("23 AI Themes | 4-Layer Architecture | Rotation Detection | 6-Factor Scoring | 4-Factor Regime | Signal T / Exec T+1 | 0.10% costs/side")
+        st.caption("23 AI Themes | 4-Layer Architecture | 4 Portfolio Types | Theme Discovery | Rotation Detection | 6-Factor Scoring | 4-Factor Regime")
 
 st.divider()
-st.caption('🐋 DataOrca v2.5')
+st.caption('🐋 DataOrca v2.6')

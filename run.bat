@@ -9,7 +9,7 @@ pip install streamlit yfinance plotly pandas numpy tigeropen ib_insync --break-s
 echo.
 del dataorca.db 2>nul
 echo Starting DataOrca Terminal...
-echo Open http://localhost:8510 in your browser
+echo Open http://localhost:8526 in your browser
 echo.
-streamlit run app.py --server.port 8510
+streamlit run app.py --server.port 8526
 pause
