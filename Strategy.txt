@@ -1,0 +1,441 @@
+Build an institutional-grade AI thematic momentum rotation and options backtesting platform in Python.
+
+# Objective
+
+Create a professional research and trading framework for:
+
+* AI thematic rotation
+* Institutional momentum investing
+* Deep ITM call leverage
+* Dynamic volatility adaptation
+* Realistic option pricing and Greeks simulation
+
+The system should behave similarly to a professional hedge fund research platform.
+
+Use below tools, but not limit:
+
+* Python
+* pandas
+* numpy
+* scipy
+* yfinance
+* vectorbt
+* plotly
+* matplotlib
+* py_vollib
+* mibian
+* ta
+* sklearn
+
+Architecture must be modular and production-quality.
+
+---
+
+# Universe
+
+## AI Main Theme Top 3
+
+NVDA
+MSFT
+META
+
+## GPU Theme Top 3
+
+NVDA
+AMD
+MU
+
+## Optical / AI Interconnect Top 4
+
+AVGO
+MRVL
+LITE
+COHR
+
+## Power / Electrical Infrastructure Top 3
+
+VRT
+ETN
+GEV
+
+## Cooling / Thermal Top 3
+
+VRT
+TT
+CARR
+
+## Networking / Datacenter Top 3
+
+CSCO
+ANET
+FFIV
+
+---
+
+# Benchmark
+
+Compare strategy performance against:
+
+1. QQQ Buy & Hold
+2. SMH Buy & Hold
+3. Equal Weight AI Basket
+4. Equity-only Momentum Rotation
+5. Leveraged DITM Call Rotation
+6. Overlay Strategy (70% equity + 30% options)
+
+---
+
+# Core Strategy Logic
+
+## Regime Filter
+
+Only allow long exposure if:
+
+QQQ > 200 SMA
+AND
+SMH > 200 SMA
+
+Else:
+Move fully to cash.
+
+---
+
+# Momentum Ranking
+
+Use weighted momentum:
+
+Momentum Score =
+0.6 × 3M Return +
+0.4 × 6M Return
+
+Rank weekly.
+
+Select:
+Top 3 ranked stocks only.
+
+---
+
+# Entry Conditions
+
+Open positions only if:
+
+* Above 50 SMA
+* Positive momentum
+* Relative strength improving
+* Market regime filter ON
+
+---
+
+# Exit Conditions
+
+Exit if:
+
+* Rank falls below Top 5
+* Price closes below 50 SMA
+* Momentum turns negative
+* Volatility regime becomes extreme risk-off
+
+---
+
+# Position Sizing
+
+Support:
+
+1. Equal weight
+2. Volatility-adjusted sizing
+3. ATR-based sizing
+4. Kelly fraction (optional)
+
+---
+
+# Realistic Options Engine
+
+Implement institutional-level options simulation.
+
+Use actual option chain data when possible.
+
+Must support:
+
+* Greeks calculation
+* Dynamic IV
+* Theta decay
+* Delta exposure
+* Vega sensitivity
+* Gamma behavior
+
+Use:
+
+* Black-Scholes
+* py_vollib
+* implied volatility calculations
+
+---
+
+# Greeks Engine
+
+Calculate daily:
+
+* Delta
+* Gamma
+* Theta
+* Vega
+* Rho
+
+Track:
+
+1. Portfolio delta exposure
+2. Net theta decay
+3. Vega risk
+4. Gamma acceleration
+
+Visualize Greeks over time.
+
+---
+
+# Automatic DITM Call Selection
+
+Automatically select optimal deep ITM calls.
+
+Target:
+
+* Delta between 0.75 and 0.9
+* DTE between 180 and 360
+* Tight bid/ask spread
+* High open interest
+* Strong liquidity
+* Low theta decay
+* Avoid excessive IV percentile
+
+The system should dynamically scan option chains and select the best contract.
+
+---
+
+# Rolling Engine
+
+Implement automatic rolling.
+
+Roll options when:
+
+* DTE < 120
+* Delta falls below threshold
+* Theta acceleration becomes dangerous
+* Liquidity deteriorates
+
+Automatically:
+
+1. Close old position
+2. Open new optimal DITM call
+3. Maintain target leverage exposure
+
+Track rolling costs and slippage.
+
+---
+
+# Earnings Risk Filter
+
+Automatically avoid earnings volatility risk.
+
+Rules:
+
+* No new positions within X days before earnings
+* Optional position reduction before earnings
+* Optional temporary hedge before earnings
+* Re-enter after IV normalizes
+
+Track:
+
+* Earnings gaps
+* IV crush impact
+* Post-earnings recovery
+
+Compare:
+
+* Earnings filter ON
+* Earnings filter OFF
+
+---
+
+# Volatility Regime Adaptation
+
+Implement adaptive leverage system.
+
+Use:
+
+* VIX
+* Realized volatility
+* ATR
+* Market breadth
+* Trend strength
+
+Define regimes:
+
+1. Low Volatility Bull
+2. Normal Trend
+3. High Volatility
+4. Extreme Risk-Off
+
+Behavior:
+
+Low Volatility:
+
+* Increase leverage
+* Allow more option exposure
+
+Normal:
+
+* Standard exposure
+
+High Volatility:
+
+* Reduce leverage
+* Reduce option size
+
+Extreme:
+
+* Move partially or fully to cash
+
+---
+
+# Leverage Models
+
+Compare:
+
+1. Equity only
+2. 1.5x synthetic leverage
+3. 2x synthetic leverage
+4. Overlay model
+5. Dynamic leverage model
+
+---
+
+# Portfolio Analytics
+
+Calculate:
+
+* CAGR
+* Sharpe Ratio
+* Sortino Ratio
+* Max Drawdown
+* Volatility
+* Calmar Ratio
+* Win Rate
+* Profit Factor
+* Exposure %
+* Turnover
+* Recovery Factor
+* Ulcer Index
+
+---
+
+# Visualization
+
+Create interactive dashboards with Plotly.
+
+Include:
+
+1. Equity curve
+2. Drawdown chart
+3. Rolling Sharpe
+4. Rolling CAGR
+5. Portfolio allocation timeline
+6. Sector rotation timeline
+7. Greeks exposure dashboard
+8. Volatility regime dashboard
+9. Earnings risk visualization
+10. Rolling events visualization
+11. Option leverage exposure chart
+12. Monthly return heatmap
+
+---
+
+# Research Modules
+
+Compare:
+
+1. Weekly vs monthly rebalance
+2. Top 3 vs Top 5
+3. Equity vs options
+4. Rolling rules
+5. Regime filter ON/OFF
+6. Earnings filter ON/OFF
+7. Volatility adaptation ON/OFF
+8. Fixed leverage vs adaptive leverage
+
+---
+
+# Advanced Research
+
+If possible implement:
+
+* Walk-forward optimization
+* Monte Carlo simulation
+* Parameter sensitivity heatmaps
+* Correlation clustering
+* Hidden Markov regime detection
+* Relative strength network graph
+* Risk parity adaptation
+* Dynamic exposure scaling
+
+---
+
+# Data Storage
+
+Save:
+
+* Trades
+* Option selections
+* Greeks history
+* Rolling events
+* Regime states
+* Performance metrics
+
+Export:
+
+* CSV
+* HTML report
+* JSON
+
+---
+
+# Dashboard
+
+Create:
+
+1. Streamlit dashboard
+2. HTML performance report
+3. Interactive analytics panel
+
+Dashboard should display:
+
+* Current top-ranked AI leaders
+* Current regime
+* Current leverage
+* Current Greeks exposure
+* Current volatility state
+* Suggested option contracts
+
+---
+
+# Final Goal
+
+Find:
+
+1. Highest CAGR configuration
+2. Highest Sharpe configuration
+3. Lowest drawdown configuration
+4. Best long-term leveraged AI rotation model
+
+Focus on:
+
+* AI leadership persistence
+* Institutional momentum
+* Risk-adjusted leverage
+* Survivability during volatility spikes
+
+Code should later support:
+
+* IBKR API integration
+* Live option chain scanning
+* Automated execution
+* Real-time alerts
+* Production deployment

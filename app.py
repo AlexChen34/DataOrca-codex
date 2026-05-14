@@ -1,11 +1,86 @@
-"""DataOrca v2.4 — 8-Tab Bilingual Terminal"""
+"""DataOrca v2.5 — 11-Tab Bilingual Terminal"""
 import streamlit as st, pandas as pd, numpy as np, plotly.graph_objects as go
 from plotly.subplots import make_subplots
-from datetime import datetime
-import math
+from datetime import datetime, timedelta
+from pathlib import Path
+import math, os, time
 try: import yfinance as yf
 except: pass
-st.set_page_config(page_title="DataOrca v2.4", layout="wide", page_icon="🐋")
+st.set_page_config(page_title="DataOrca v2.5", layout="wide", page_icon="🐋")
+
+_DATA_DIR = Path(__file__).parent / 'data'
+_DATA_DIR.mkdir(exist_ok=True)
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _refresh_all_data():
+    """Auto-update all parquet files + download missing theme tickers.
+    Runs once per hour. Phase 1: update stale. Phase 2: download missing.
+    """
+    import time as _time
+    updated, downloaded = 0, 0
+    today = pd.Timestamp.now().tz_localize(None)
+
+    # ── Phase 1: Update stale existing files ──
+    for fpath in sorted(_DATA_DIR.glob('*.parquet')):
+        if fpath.stem.endswith('_options') or fpath.stem in ('VIX', 'HYG', 'TLT'):
+            continue
+        try:
+            cached = pd.read_parquet(fpath)
+            if 'date' not in cached.columns:
+                continue
+            cached['date'] = pd.to_datetime(cached['date'])
+            last_cached = cached['date'].max()
+            if (today - last_cached).days <= 1:
+                continue
+            new = _download_raw(fpath.stem, last_cached.strftime('%Y-%m-%d'),
+                                today.strftime('%Y-%m-%d'))
+            if new is not None and not new.empty:
+                merged = pd.concat([cached, new], ignore_index=True)
+                merged = merged.drop_duplicates(subset=['date']).sort_values('date')
+                merged.to_parquet(fpath, index=False)
+                updated += 1
+        except Exception:
+            pass
+
+    # ── Phase 2: Download completely missing theme tickers ──
+    try:
+        from ai_strategies.themes import get_all_universe_tickers
+        needed = set(get_all_universe_tickers())
+        for t in sorted(needed):
+            fpath = _DATA_DIR / f'{t}.parquet'
+            if fpath.exists():
+                continue
+            try:
+                df = _download_raw(t, '2018-01-01', today.strftime('%Y-%m-%d'))
+                if df is not None and not df.empty:
+                    df.to_parquet(fpath, index=False)
+                    downloaded += 1
+            except Exception:
+                pass
+    except ImportError:
+        pass
+    # ── Phase 2b: Also check SP500+NQ100 pool ──
+    try:
+        from ai_strategies.universe import SP500_NQ100_POOL
+        for t in sorted(SP500_NQ100_POOL):
+            fpath = _DATA_DIR / f'{t}.parquet'
+            if fpath.exists():
+                continue
+            try:
+                df = _download_raw(t, '2018-01-01', today.strftime('%Y-%m-%d'))
+                if df is not None and not df.empty:
+                    df.to_parquet(fpath, index=False)
+                    downloaded += 1
+            except Exception:
+                pass
+    except ImportError:
+        pass
+
+    if updated > 0 or downloaded > 0:
+        msg = f'[DataOrca] Auto-refresh: {updated} updated, {downloaded} new tickers downloaded'
+        print(msg)
+        if downloaded > 0:
+            st.cache_data.clear()
 
 LANG={}
 def L(k): return LANG.get(k,{}).get(st.session_state.get('lang','en'),'')
@@ -19,37 +94,382 @@ for k,v in {
 'optimize':{'en':'⚡ Optimize','zh':'⚡ 优化'},'wf':{'en':'🔄 Walk-Forward','zh':'🔄 滚动验证'},
 'skills':{'en':'🧠 Skills Lab','zh':'🧠 技能实验室'},'agents':{'en':'🤖 TradingAgents','zh':'🤖 交易智能体'},
 'option':{'en':'📈 Option','zh':'📈 期权交易'},'optlist':{'en':'📋 Option List','zh':'📋 期权列表'},
+'top10lab':{'en':'📈 Top 10 Lab','zh':'📈 Top 10 实验室'},
+'aithematic':{'en':'🤖 AI Thematic','zh':'🤖 AI 主题轮动'},
+'mkt_bh':{'en':'Market B&H','zh':'市场买入持有'},
+'return':{'en':'Return','zh':'收益'},
+'below_bh':{'en':'Below B&H','zh':'跑输大盘'},
+'beats_bh':{'en':'Beats B&H','zh':'跑赢大盘'},
+'ref_zone':{'en':'Reference Zone','zh':'参考策略区'},
+'run_opt':{'en':'Run Optimizer','zh':'运行优化器'},
+'run_wf':{'en':'Run Walk-Forward','zh':'运行滚动验证'},
+'param_opt':{'en':'Parameter Optimizer','zh':'参数优化器'},
+'wf_title':{'en':'Walk-Forward','zh':'滚动窗口验证'},
+'load_opt':{'en':'Load Options','zh':'加载期权'},
+'opt_chain':{'en':'Option Chain','zh':'期权链'},
+'ibkr_connected':{'en':'IBKR TWS Connected','zh':'IBKR TWS 已连接'},
+'ibkr_not_detected':{'en':'IBKR TWS not detected','zh':'IBKR TWS 未检测到'},
+'run_backtest':{'en':'Run Backtest','zh':'运行回测'},
+'start_yr':{'en':'Start Year','zh':'起始年份'},
+'end_yr':{'en':'End Year','zh':'结束年份'},
+'strategy_ref':{'en':'Strategy Reference','zh':'策略参考'},
+'trade_log':{'en':'Trade Log','zh':'交易日志'},
+'select_strategy':{'en':'Select Strategy','zh':'选择策略'},
+'total_trades':{'en':'Total Trades','zh':'总交易数'},
+'win_rate':{'en':'Win Rate','zh':'胜率'},
+'equity_buys':{'en':'Equity Buys','zh':'股票买入'},
+'option_trades':{'en':'Option Trades','zh':'期权交易'},
+'calmar':{'en':'Calmar','zh':'卡玛比率'},
+'equity_growth':{'en':'Equity Growth','zh':'净值增长'},
+'market_regime':{'en':'Market Regime','zh':'市场状态'},
+'in_market_pct':{'en':'In-Market %','zh':'持仓比例'},
+'portfolio_greeks':{'en':'Portfolio Greeks','zh':'组合希腊值'},
+'allocation_hist':{'en':'Allocation History','zh':'持仓历史'},
+'benchmark_comp':{'en':'Benchmark Comparison','zh':'基准对比'},
+'fetch_news':{'en':'Fetch News','zh':'获取新闻'},
+'options_title':{'en':'Options','zh':'期权交易'},
+'daily_analysis':{'en':'Daily Analysis','zh':'每日分析'},
+'qlib_lab':{'en':'Qlib Lab','zh':'Qlib 实验室'},
 }.items(): LANG[k]=v
 
 for k,d in {'data':None,'trades':{},'strat_ret':{},'opt_results':[],'opt_best':None,'wf_results':[],
     'ticker':'NVDA','capital':100000,'lang':'en','tp':20,'sl':8,
-    'start_date':'2016-01-04','end_date':datetime.now().strftime('%Y-%m-%d'),'last_hash':'',
+    'start_date':'2016-01-04','end_date':datetime.now().strftime('%Y-%m-%d'),
     'recent_tickers':['NVDA','MSFT','AVGO']}.items():
     if k not in st.session_state: st.session_state[k]=d
 
-@st.cache_data(ttl=1800)
-def fetch_data(ticker,start,end):
+def _add_indicators(df):
+    """Compute all technical indicators in-place."""
+    df['ma20']=df['close'].rolling(20).mean(); df['ma50']=df['close'].rolling(50).mean()
+    df['ma200']=df['close'].rolling(200).mean(); df['ma5']=df['close'].rolling(5).mean()
+    e20=df['close'].ewm(span=20,adjust=False).mean(); e50=df['close'].ewm(span=50,adjust=False).mean()
+    df['macd_line']=e20-e50; df['macd_signal']=df['macd_line'].ewm(span=9,adjust=False).mean()
+    df['macd_hist']=df['macd_line']-df['macd_signal']
+    dl=df['close'].diff(); g=dl.where(dl>0,0).rolling(14).mean(); l=(-dl.where(dl<0,0)).rolling(14).mean()
+    df['rsi']=100-(100/(1+g/l.replace(0,0.0001)))
+    ln=df['low'].rolling(9).min(); hn=df['high'].rolling(9).max()
+    rv=((df['close']-ln)/(hn-ln).replace(0,0.01))*100
+    df['k_val']=rv.ewm(com=2,adjust=False).mean(); df['d_val']=df['k_val'].ewm(com=2,adjust=False).mean()
+    df['j_val']=3*df['k_val']-2*df['d_val']
+    df['vol_ma5']=df['volume'].rolling(5).mean(); df['vol_ma10']=df['volume'].rolling(10).mean()
+    df['mom20']=df['close'].pct_change(20)
+
+def _download_raw(ticker, start, end):
+    """Download raw OHLCV from Yahoo Finance. Dates are tz-naive."""
+    df = yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
+    if df.empty:
+        return None
+    df = df.reset_index()
+    df.columns = [c.lower().replace(' ', '_') for c in df.columns]
+    # strip timezone for consistent comparison
+    if 'date' in df.columns and pd.api.types.is_datetime64_any_dtype(df['date']):
+        df['date'] = df['date'].dt.tz_localize(None)
+    return df
+
+def fetch_data(ticker, start, end):
+    """Load from local parquet cache; download + merge only what's missing."""
+    fpath = _DATA_DIR / f'{ticker.upper()}.parquet'
+
+    # --- load cached ---
+    cached = None
+    if fpath.exists():
+        try:
+            cached = pd.read_parquet(fpath)
+            if 'date' in cached.columns:
+                cached['date'] = pd.to_datetime(cached['date'])
+                if cached['date'].dt.tz is not None:
+                    cached['date'] = cached['date'].dt.tz_localize(None)
+        except Exception:
+            cached = None
+
+    # --- determine what range we need (tz-naive) ---
     try:
-        df=yf.Ticker(ticker).history(start=start,end=end,auto_adjust=True)
+        req_start = pd.Timestamp(start).tz_localize(None)
+        req_end = pd.Timestamp(end).tz_localize(None)
+    except Exception:
+        req_start = pd.Timestamp('2016-01-04')
+        req_end = pd.Timestamp.now().tz_localize(None)
+
+    # --- no cache: download full range ---
+    if cached is None or cached.empty:
+        try:
+            df = _download_raw(ticker, start, end)
+            if df is None: return None
+            _add_indicators(df)
+            df.to_parquet(fpath, index=False)
+            return df
+        except Exception:
+            return None
+
+    # --- cache exists: check coverage ---
+    cache_start = cached['date'].min()
+    cache_end = cached['date'].max()
+
+    need_before = cache_start > req_start + timedelta(days=1)
+    need_after = cache_end < req_end - timedelta(days=1)
+
+    if not need_before and not need_after:
+        # cache covers everything — trim and use
+        mask = (cached['date'] >= req_start) & (cached['date'] <= req_end)
+        df = cached.loc[mask].copy().reset_index(drop=True)
         if df.empty: return None
-        df=df.reset_index(); df.columns=[c.lower().replace(' ','_') for c in df.columns]
-        df['ma20']=df['close'].rolling(20).mean(); df['ma50']=df['close'].rolling(50).mean()
-        df['ma200']=df['close'].rolling(200).mean(); df['ma5']=df['close'].rolling(5).mean()
-        e20=df['close'].ewm(span=20,adjust=False).mean(); e50=df['close'].ewm(span=50,adjust=False).mean()
-        df['macd_line']=e20-e50; df['macd_signal']=df['macd_line'].ewm(span=9,adjust=False).mean()
-        df['macd_hist']=df['macd_line']-df['macd_signal']
-        dl=df['close'].diff(); g=dl.where(dl>0,0).rolling(14).mean(); l=(-dl.where(dl<0,0)).rolling(14).mean()
-        df['rsi']=100-(100/(1+g/l.replace(0,0.0001)))
-        ln=df['low'].rolling(9).min(); hn=df['high'].rolling(9).max()
-        rv=((df['close']-ln)/(hn-ln).replace(0,0.01))*100
-        df['k_val']=rv.ewm(com=2,adjust=False).mean(); df['d_val']=df['k_val'].ewm(com=2,adjust=False).mean()
-        df['j_val']=3*df['k_val']-2*df['d_val']
-        df['vol_ma5']=df['volume'].rolling(5).mean(); df['vol_ma10']=df['volume'].rolling(10).mean()
-        df['mom20']=df['close'].pct_change(20)
+        # Only compute indicators if not already in cache
+        if 'ma20' not in df.columns:
+            _add_indicators(df)
         return df
-    except: return None
+
+    # --- partial download: fill gaps ---
+    parts = []
+
+    if need_before:
+        gap_end = (cache_start - timedelta(days=1)).strftime('%Y-%m-%d')
+        try:
+            before = _download_raw(ticker, start, gap_end)
+            if before is not None and not before.empty:
+                parts.append(before)
+        except Exception:
+            pass
+
+    parts.append(cached)
+
+    if need_after:
+        gap_start = (cache_end + timedelta(days=1)).strftime('%Y-%m-%d')
+        try:
+            after = _download_raw(ticker, gap_start, end)
+            if after is not None and not after.empty:
+                parts.append(after)
+        except Exception:
+            pass
+
+    # --- merge, deduplicate, save ---
+    merged = pd.concat(parts, ignore_index=True)
+    merged = merged.drop_duplicates(subset=['date']).sort_values('date').reset_index(drop=True)
+    _add_indicators(merged)
+    merged.to_parquet(fpath, index=False)
+
+    mask = (merged['date'] >= req_start) & (merged['date'] <= req_end)
+    df = merged.loc[mask].copy().reset_index(drop=True)
+    if df.empty: return None
+    return df
+
+# ── Nasdaq Top 10 Annual Rebalancing Strategy ──────────────────
+
+NASDAQ_TOP10 = {
+    2010: ['AAPL','MSFT','GOOGL','INTC','CSCO','ORCL','QCOM','AMZN','CMCSA','EBAY'],
+    2011: ['AAPL','MSFT','GOOGL','INTC','CSCO','ORCL','QCOM','AMZN','CMCSA','AMGN'],
+    2012: ['AAPL','MSFT','GOOGL','INTC','CSCO','ORCL','QCOM','AMZN','GILD','CMCSA'],
+    2013: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','QCOM','GILD','CMCSA'],
+    2014: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','GILD','CMCSA','QCOM'],
+    2015: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','CMCSA','GILD','NFLX'],
+    2016: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','CMCSA','NFLX','GILD'],
+    2017: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','CMCSA','NFLX','NVDA'],
+    2018: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','CMCSA','NFLX','NVDA'],
+    2019: ['AAPL','MSFT','GOOGL','AMZN','FB','INTC','CSCO','CMCSA','NFLX','NVDA'],
+    2020: ['AAPL','MSFT','GOOGL','AMZN','FB','NVDA','NFLX','ADBE','PYPL','INTC'],
+    2021: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','NFLX','ADBE','PYPL','INTC'],
+    2022: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','NFLX','ADBE','AVGO','AMD'],
+    2023: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','NFLX','AVGO','AMD','ADBE'],
+    2024: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','NFLX','AVGO','AMD','ADBE'],
+    2025: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','AVGO','AMD','NFLX','ADBE'],
+    2026: ['AAPL','MSFT','GOOGL','AMZN','META','NVDA','AVGO','AMD','NFLX','ADBE'],
+}
+
+def _load_portfolio_data(tickers, start_date, end_date):
+    """Load + cache all tickers needed for portfolio backtest."""
+    frames = {}
+    for t in tickers:
+        fpath = _DATA_DIR / f'{t}.parquet'
+        if fpath.exists():
+            df = pd.read_parquet(fpath)
+            if 'date' in df.columns:
+                df['date'] = pd.to_datetime(df['date'])
+                if df['date'].dt.tz is not None:
+                    df['date'] = df['date'].dt.tz_localize(None)
+            mask = (df['date'] >= start_date) & (df['date'] <= end_date)
+            df = df.loc[mask].copy().reset_index(drop=True)
+            if len(df) >= 50:
+                frames[t] = df
+    return frames
+
+def rs_nasdaq_10(start_year=2010, end_year=2026, capital=None):
+    """Annual Nasdaq Top 10 equal-weight rebalancing strategy.
+    Returns (trades, ret%, bh%, sharpe, mdd, var95%, yearly_holdings).
+    """
+    if capital is None:
+        capital = st.session_state.get("capital", 100000)
+    # Collect all unique tickers
+    all_tickers = set()
+    for y in range(start_year, end_year + 1):
+        if y in NASDAQ_TOP10:
+            for t in NASDAQ_TOP10[y]:
+                all_tickers.add(t)
+
+    # Load all data
+    sd = f'{start_year}-01-01'
+    ed = f'{end_year}-12-31'
+    frames = _load_portfolio_data(list(all_tickers), sd, ed)
+
+    if len(frames) < 5:
+        return [], 0, 0, 0, 0, 0, []
+
+    # Build trading calendar from AAPL
+    ref = frames.get('AAPL')
+    if ref is None:
+        ref = list(frames.values())[0]
+    calendar = sorted(ref['date'].tolist())
+
+    trades = []
+    equity_curve = []
+    yearly_holdings = []
+    cash = capital
+    holdings = {}  # ticker -> shares
+    entry_pxs = {}   # ticker -> entry price for PnL
+
+    for year in range(start_year, end_year + 1):
+        tickers = NASDAQ_TOP10.get(year, [])
+        tickers = [t for t in tickers if t in frames]
+        if len(tickers) < 5:
+            continue
+
+        # Find first trading day of year
+        y_start = pd.Timestamp(f'{year}-01-01')
+        first_day = None
+        for d in calendar:
+            if d >= y_start:
+                first_day = d
+                break
+        if first_day is None:
+            continue
+
+        # Find last trading day of year
+        y_end = pd.Timestamp(f'{year}-12-31')
+        last_day = None
+        for d in reversed(calendar):
+            if d <= y_end:
+                last_day = d
+                break
+        if last_day is None or last_day <= first_day:
+            continue
+
+        # --- Sell previous year holdings ---
+        for tkr, shares in list(holdings.items()):
+            df_t = frames.get(tkr)
+            if df_t is None: continue
+            row = df_t[df_t['date'] == first_day]
+            if row.empty:
+                px_row = df_t[df_t['date'] <= first_day]
+                if px_row.empty: continue
+                px = float(px_row.iloc[-1]['close'])
+            else:
+                px = float(row.iloc[0]['close'])
+            proceeds = shares * px
+            ep = entry_pxs.get(tkr, px)
+            pnl_pct = (px - ep) / ep * 100 if ep else 0
+            trades.append({
+                'entry_date': str(first_day)[:10], 'entry_px': ep,
+                'shares': shares,
+                'exit_date': str(first_day)[:10], 'exit_px': px,
+                'pnl_pct': round(pnl_pct, 2), 'pnl': round(proceeds, 2),
+                'reason': 'Rebalance', 'win': pnl_pct > 0,
+                'ticker': tkr,
+            })
+            cash += proceeds
+        holdings = {}
+        entry_pxs = {}
+
+        # --- Buy new year holdings ---
+        yr_data = {'year': year, 'date': str(first_day)[:10], 'holdings': {}}
+        alloc = cash / len(tickers)
+        for tkr in tickers:
+            df_t = frames.get(tkr)
+            if df_t is None: continue
+            row = df_t[df_t['date'] == first_day]
+            if row.empty:
+                px_row = df_t[df_t['date'] >= first_day]
+                if px_row.empty: continue
+                px = float(px_row.iloc[0]['close'])
+            else:
+                px = float(row.iloc[0]['close'])
+            shares = int(alloc / px)
+            holdings[tkr] = shares
+            entry_pxs[tkr] = px
+            cash -= shares * px
+            cost = shares * px
+            yr_data['holdings'][tkr] = {'shares': shares, 'px': round(px, 2),
+                                         'cost': round(cost, 2), 'weight_pct': 0}
+        yr_data['cash_reserve'] = round(cash, 2)
+        yearly_holdings.append(yr_data)
+
+        # Track equity at year end
+        if last_day != first_day:
+            eq = cash
+            for tkr, shares in list(holdings.items()):
+                df_t = frames.get(tkr)
+                if df_t is None:
+                    continue
+                row = df_t[df_t['date'] == last_day]
+                if row.empty:
+                    continue
+                px = float(row.iloc[0]['close'])
+                eq += shares * px
+            equity_curve.append({'date': last_day, 'equity': eq})
+
+    if not equity_curve:
+        return [], 0, 0, 0, 0, 0, []
+
+    # Compute metrics
+    final_eq = equity_curve[-1]['equity']
+    ret = (final_eq - capital) / capital * 100
+
+    # Buy & hold QQQ proxy (use AAPL-only as rough benchmark)
+    ref_df = frames.get('AAPL')
+    if ref_df is not None and len(ref_df) >= 2:
+        bh_start = float(ref_df.iloc[0]['close'])
+        bh_end = float(ref_df.iloc[-1]['close'])
+        bh = (bh_end / bh_start - 1) * 100
+    else:
+        bh = 0
+
+    # Annual returns for Sharpe
+    if len(equity_curve) >= 2:
+        annual_rets = []
+        prev = capital
+        for pt in equity_curve:
+            yr = (pt['equity'] - prev) / prev
+            annual_rets.append(yr)
+            prev = pt['equity']
+        ann_std = np.std(annual_rets) if len(annual_rets) > 1 else 0.01
+        sharpe = (np.mean(annual_rets) / ann_std) if ann_std > 0 else 0
+    else:
+        sharpe = 0
+
+    # Max drawdown
+    mdd = 0
+    peak = capital
+    for pt in equity_curve:
+        eq = pt['equity']
+        if eq > peak:
+            peak = eq
+        dd = (peak - eq) / peak * 100 if peak > 0 else 0
+        if dd > mdd:
+            mdd = dd
+
+    # VaR 95% (on annual returns)
+    if len(equity_curve) >= 3:
+        annual_rets = []
+        prev = capital
+        for pt in equity_curve:
+            annual_rets.append((pt['equity'] - prev) / prev * 100)
+            prev = pt['equity']
+        var95 = abs(np.percentile(annual_rets, 5)) if annual_rets else 0
+    else:
+        var95 = 0
+
+    return trades, ret, bh, sharpe, mdd, var95, yearly_holdings
+
 
 S={
+ '🥇 Nasdaq Top 10 Annual': {'nasdaq10': True, 'leverage': 1},
  '🥇 Trend LEAPS (3x Lev)':{'e':lambda c:c['close']>c['ma50'] and c['macd_line']>c['macd_signal'] and c['close']>c['ma200'],'x':lambda c:c['close']<c['ma200'],'x2':lambda c:False,'no_tp':True,'trail_sl':0.20,'leverage':3},
  '─── Reference ───':None,
  'Lazy Trend':{'e':lambda c:c['close']>c['ma200'],'x':lambda c:False,'x2':lambda c:c['close']<c['ma200'],'no_tp':True,'trail_sl':0.15},
@@ -138,19 +558,47 @@ def rw(df,nm,wy=3,sy=1):
     st.session_state.start_date,st.session_state.end_date=o1,o2
     return res
 
-def ph(): return f"{st.session_state.ticker}|{st.session_state.start_date}|{st.session_state.end_date}|{st.session_state.tp}|{st.session_state.sl}"
+def _data_hash(): return f"{st.session_state.ticker}|{st.session_state.start_date}|{st.session_state.end_date}"
+def _strat_hash(): return f"{st.session_state.tp}|{st.session_state.sl}"
+
+def _run_strategies():
+    """Re-run strategies on current data (TP/SL changes only)."""
+    _si, _ei = None, None
+    for n in S:
+        cfg = S[n]
+        if cfg is None: continue
+        if cfg.get('nasdaq10'):
+            trs,ret,bh,sh,dd,v95,yr_data = [],0,0,0,0,0,[]
+        else:
+            if st.session_state.data is None: continue
+            # Pre-compute fd() once for all strategies
+            if _si is None:
+                df = st.session_state.data
+                _si, _ei = 0, len(df) - 1
+                for i, d in enumerate(df['date']):
+                    if str(d)[:10] >= st.session_state.start_date: _si = i; break
+                for i in range(len(df) - 1, -1, -1):
+                    if str(df.iloc[i]['date'])[:10] <= st.session_state.end_date: _ei = i; break
+                _si, _ei = _si, _ei  # cache for remaining calls
+            trs,ret,bh,sh,dd,v95 = rs(st.session_state.data, n)
+        st.session_state.trades[n] = trs
+        st.session_state.strat_ret[n] = {'ret':ret,'bh':bh,'sharpe':sh,'mdd':dd,'var95':v95}
 
 def au():
-    h=ph()
-    if h!=st.session_state.last_hash:
-        st.session_state.last_hash=h
-        st.session_state.data=fetch_data(st.session_state.ticker,st.session_state.start_date,st.session_state.end_date)
-        if st.session_state.data is not None:
-            st.session_state.trades={}; st.session_state.strat_ret={}
-            for n in S:
-                if S[n] is None: continue
-                trs,ret,bh,sh,dd,v95=rs(st.session_state.data,n)
-                st.session_state.trades[n]=trs; st.session_state.strat_ret[n]={'ret':ret,'bh':bh,'sharpe':sh,'mdd':dd,'var95':v95}
+    dh = _data_hash()
+    sh = _strat_hash()
+    data_changed = dh != st.session_state.get('last_data_hash', '')
+    strat_changed = sh != st.session_state.get('last_strat_hash', '') or data_changed
+
+    if data_changed:
+        st.session_state.last_data_hash = dh
+        st.session_state.data = fetch_data(st.session_state.ticker, st.session_state.start_date, st.session_state.end_date)
+
+    if strat_changed and st.session_state.data is not None:
+        st.session_state.last_strat_hash = sh
+        st.session_state.trades = {}
+        st.session_state.strat_ret = {}
+        _run_strategies()
 
 # ═══ UI ═══
 st.title('🐋 DataOrca Terminal v2.4')
@@ -173,13 +621,16 @@ with st.sidebar:
     c3,c4=st.columns(2)
     with c3: st.session_state.tp=st.number_input(L('tp'),1,100,st.session_state.tp,on_change=au)
     with c4: st.session_state.sl=st.number_input(L('sl'),1,50,st.session_state.sl,on_change=au)
-    if st.button(L('run'),use_container_width=True,type='primary'): st.session_state.last_hash=''; au()
+    if st.button(L('run'),use_container_width=True,type='primary'): st.session_state.last_data_hash=''; st.session_state.last_strat_hash=''; au()
     if st.session_state.data is not None:
         st.divider(); st.caption(L('data_pts').format(len(st.session_state.data)))
 
 if st.session_state.data is None: au()
 
-t0,t1,t2,t3,t4,t5,t5b,t5c,t6,t7,t8=st.tabs([L('compare'),L('charts'),L('trades_tab'),L('optimize'),L('wf'),L('skills'),'📊 Daily Analysis','🧪 Qlib Lab',L('agents'),L('option'),L('optlist')])
+# Auto-refresh all parquet data to latest (once per hour, silent)
+_refresh_all_data()
+
+t0,t1,t2,t3,t4,t5,t5b,t5c,t6,t7,t8,t9,t10,t11,t12=st.tabs([L('compare'),L('charts'),L('trades_tab'),L('optimize'),L('wf'),L('skills'),L('daily_analysis'),L('qlib_lab'),L('agents'),L('option'),L('optlist'),L('top10lab'),L('aithematic'),'🏆 AI Scoring Lab','📊 Multi-Layer Dashboard'])
 
 # TAB 0
 with t0:
@@ -276,7 +727,7 @@ with t4:
 # TAB 5
 with t5:
     st.header('🧠 Skills Lab')
-    pg=st.radio('',['📰 News','🔮 Prediction','📝 Report'],horizontal=True,label_visibility='collapsed')
+    pg=st.radio('Section',['📰 News','🔮 Prediction','📝 Report'],horizontal=True,label_visibility='collapsed')
     if pg.startswith('📰'):
         if st.button('Fetch News',key='fn'):
             st.session_state['tik_news']=[]
@@ -703,6 +1154,45 @@ with t6:
 # TAB 7
 with t7:
     st.header('📈 Options')
+
+    # IBKR Connection Status
+    ibkr_ok=False; ibkr_err=''
+    try:
+        import sys; from io import StringIO
+        _old = sys.stdout; sys.stdout = StringIO()
+        try:
+            from ibkr_native import connect as ibkr_connect
+            ibkr_ok=ibkr_connect() is not None
+        finally: sys.stdout = _old
+    except Exception as e: ibkr_err=str(e)
+    if ibkr_ok:
+        st.success('🔗 IBKR TWS Connected — live stock + options data available')
+    else:
+        err_txt = f' ({ibkr_err})' if ibkr_err else ''
+        with st.expander(f'💡 IBKR TWS not detected{err_txt} — Click for Setup Guide', expanded=True):
+            st.markdown('''
+### IBKR TWS API Setup (3 minutes)
+
+**Step 1:** Download & install [Trader Workstation](https://www.interactivebrokers.com/en/trading/tws.php)
+
+**Step 2:** In TWS → File → Global Configuration → API → Settings:
+- ✅ Enable ActiveX and Socket Clients
+- Port: `7497` (live) or `7497` (paper)
+- ✅ Allow connections from localhost only
+
+**Step 3:** Install Python library:
+```
+pip install ib_insync --break-system-packages
+```
+
+**Step 4:** Verify connection:
+```
+python -c "from ib_insync import *; ib=IB(); ib.connect('127.0.0.1',7497,clientId=10); print('OK'); ib.disconnect()"
+```
+
+**After setup:** Refresh this page. "🔗 IBKR TWS Connected" will appear. IBKR data will be available in Option List tab.
+            ''')
+
     if st.session_state.data is not None:
         last=st.session_state.data.iloc[-1]
         in_t=last['close']>last['ma50'] and last['macd_line']>last['macd_signal'] and last['close']>last['ma200']
@@ -721,40 +1211,962 @@ with t7:
             st.write(f'MA50: ${last["ma50"]:.2f} | MA200: ${last["ma200"]:.2f}')
             st.write(f'MACD: {last["macd_line"]:.3f} | RSI: {last["rsi"]:.0f}')
 
+# ── helpers for option display ─────────────────────────────────
+def _fmt_p(val):
+    if val is None: return '-'
+    try: return f'{float(val):.2f}'
+    except: return str(val)
+def _fmt_g(val):
+    if val is None: return '-'
+    try: return f'{float(val):.4f}'
+    except: return str(val)
+def _fmt_iv(val):
+    if val is None: return '-'
+    try: return f'{float(val):.1%}'
+    except: return str(val)
+
 # TAB 8
 with t8:
     st.header('📋 Option Chain')
-    ttOK=False; ttErr=''
+
+    ibkr_avail = False
     try:
-        from tiger_client import get_all_options, get_client
-        tc,err=get_client()
-        if tc is not None: ttOK=True
-        else: ttErr=err
-    except Exception as e: ttErr=str(e)
-    if ttOK:
-        otk=st.text_input('Ticker',value=st.session_state.ticker,key='olt').upper().strip()
-        if st.button('Load Options',key='olb'):
-            with st.spinner('Loading...'):
-                data=get_all_options(otk)
-                if data['available']: st.session_state['opt_chain']=data
-                else: st.error(data.get('message','Failed'))
-        if 'opt_chain' in st.session_state:
-            es=st.selectbox('Expiry',[ch['expiry'] for ch in st.session_state['opt_chain']['chains']])
-            for ch in st.session_state['opt_chain']['chains']:
-                if ch['expiry']!=es: continue
-                c_=ch.get('calls',[]); p_=ch.get('puts',[])
-                mx=max(len(c_),len(p_)); rows=[]
-                for i in range(mx):
-                    row={}
-                    if i<len(c_): row['C_Bid']=c_[i].get('bid',''); row['C_Ask']=c_[i].get('ask',''); row['C_Delta']=c_[i].get('delta',''); row['C_Vol']=c_[i].get('volume','')
-                    if i<len(p_): row['Strike']=p_[i].get('strike',''); row['P_Bid']=p_[i].get('bid',''); row['P_Ask']=p_[i].get('ask',''); row['P_Delta']=p_[i].get('delta',''); row['P_Vol']=p_[i].get('volume','')
-                    rows.append(row)
-                tdf=pd.DataFrame(rows)
-                av=[c for c in ['C_Bid','C_Ask','C_Delta','C_Vol','Strike','P_Bid','P_Ask','P_Delta','P_Vol'] if c in tdf.columns]
-                if av: st.dataframe(tdf[av],use_container_width=True,height=600)
+        import os, sys
+        from io import StringIO
+        _old_stdout = sys.stdout
+        sys.stdout = StringIO()  # suppress TWS connection noise
+        try:
+            from ibkr_native import (connect as _ib_connect,
+                                     get_option_chain as _ib_chain,
+                                     get_option_model_batch as _ib_model)
+            ibkr_avail = _ib_connect() is not None
+        finally:
+            sys.stdout = _old_stdout
+    except Exception:
+        pass
+
+    if not ibkr_avail:
+        st.warning('IBKR TWS not connected. Start TWS, enable API on port 7497.')
+
+    c1, c2 = st.columns([4, 1])
+    with c1:
+        otk = st.text_input('Ticker', value=st.session_state.ticker, key='olt').upper().strip()
+    with c2:
+        st.write('')
+        st.write('')
+        load_btn = st.button('Load Options', key='olb', use_container_width=True)
+
+    if load_btn and otk:
+        with st.spinner(f'Loading {otk} option chain...'):
+            # --- check disk cache for chain structure ---
+            opt_fpath = _DATA_DIR / f'{otk}_options.parquet'
+            chain_cached = None
+            if opt_fpath.exists():
+                try:
+                    chain_cached = pd.read_parquet(opt_fpath)
+                    # check if cache is fresh (within 24h)
+                    cache_mtime = os.path.getmtime(opt_fpath)
+                    if time.time() - cache_mtime > 86400:
+                        chain_cached = None  # expired
+                except Exception:
+                    chain_cached = None
+
+            if chain_cached is not None and not chain_cached.empty:
+                st.caption('📦 Chain loaded from cache')
+            else:
+                chain_result = _ib_chain(otk)
+                if not chain_result.get('available'):
+                    st.error(chain_result.get('message', 'Failed to load option chain'))
+                else:
+                    # save chain structure to disk
+                    rows = []
+                    for ch in chain_result.get('chains', []):
+                        for exp in ch.get('expirations', []):
+                            for strike in ch.get('strikes', []):
+                                rows.append({'expiry': exp, 'strike': strike})
+                    if rows:
+                        chain_df = pd.DataFrame(rows).drop_duplicates()
+                        chain_df.to_parquet(opt_fpath, index=False)
+                        chain_cached = chain_df
+                    else:
+                        chain_cached = None
+
+            if chain_cached is None:
+                st.error('No option chain data available for this ticker.')
+            else:
+                # Get underlying price
+                und_price = 100.0
+                if st.session_state.data is not None and st.session_state.ticker.upper() == otk:
+                    ndx = st.session_state.data['close']
+                    if len(ndx) > 0:
+                        und_price = float(ndx.iloc[-1])
+
+                # Collect expiries and contracts (filter near-the-money)
+                expiries = sorted(chain_cached['expiry'].unique().tolist())[:6]
+                lo = und_price * 0.7
+                hi = und_price * 1.3
+                all_contracts = []
+                seen_exp = set()
+                for _, row in chain_cached.iterrows():
+                    exp = row['expiry']
+                    strike = row['strike']
+                    if exp not in seen_exp:
+                        seen_exp.add(exp)
+                    if lo <= strike <= hi and exp in expiries:
+                        all_contracts.append({'strike': strike, 'expiry': exp, 'right': 'C'})
+                        all_contracts.append({'strike': strike, 'expiry': exp, 'right': 'P'})
+
+                # Calculate model prices (always fresh - depends on underlying price)
+                if all_contracts:
+                    mkt_data = _ib_model(otk, all_contracts, und_price=und_price, timeout=45)
+                else:
+                    mkt_data = []
+
+                st.session_state['opt_full'] = {
+                    'ticker': otk,
+                    'expiries': expiries,
+                    'underlying': und_price,
+                    'data': mkt_data,
+                }
+
+    if 'opt_full' in st.session_state:
+        oc = st.session_state['opt_full']
+        expiries = oc.get('expiries', [])
+        data = oc.get('data', [])
+        ticker = oc.get('ticker', '')
+        und_px = oc.get('underlying', 0)
+
+        if not expiries or not data:
+            st.info('No option data available for this ticker.')
+        else:
+            # ── Underlying header ──
+            st.markdown(f'### {ticker}  ${und_px:,.2f}')
+
+            # ── Expiry selector ──
+            expiry = st.selectbox('Expiry', expiries, key='opt_exp')
+
+            # Filter data for selected expiry, index by strike+right
+            calls = {}
+            puts = {}
+            for d in data:
+                if d.get('expiry') != expiry:
+                    continue
+                strike = d.get('strike')
+                if d.get('right') == 'C':
+                    calls[strike] = d
+                else:
+                    puts[strike] = d
+            all_strikes = sorted(set(list(calls.keys()) + list(puts.keys())))
+
+            if all_strikes:
+                # ── HTML Chain Table ──
+                html = ['''
+                <style>
+                .oc-table { border-collapse: collapse; width: 100%; font-family: "SF Mono","Consolas",monospace; font-size: 13px; }
+                .oc-table th {
+                    padding: 6px 10px; text-align: right; color: #8b8fa3;
+                    border-bottom: 2px solid #45475a; font-weight: 600;
+                    position: sticky; top: 0; background: #1e1e2e; z-index: 1;
+                }
+                .oc-table td { padding: 3px 10px; text-align: right; border-bottom: 1px solid #2a2a3a; }
+                .oc-call { color: #a6e3a1; }
+                .oc-put { color: #f38ba8; }
+                .oc-strike {
+                    text-align: center; font-weight: 700; color: #cdd6f4;
+                    background: rgba(137,180,250,0.10);
+                    border-left: 2px solid #45475a; border-right: 2px solid #45475a;
+                }
+                .oc-strike-hdr { text-align: center; }
+                .oc-table tr:hover td { background: rgba(137,180,250,0.15) !important; }
+                .oc-wrapper { max-height: 500px; overflow-y: auto; border: 1px solid #313244; border-radius: 4px; }
+                </style>
+                <div class="oc-wrapper"><table class="oc-table">
+                <tr><th>Delta</th><th>Bid</th><th>Ask</th><th>IV</th>
+                <th class="oc-strike-hdr">Strike</th>
+                <th>Bid</th><th>Ask</th><th>IV</th><th>Delta</th></tr>
+                ''']
+
+                for strike in all_strikes:
+                    c = calls.get(strike, {})
+                    p = puts.get(strike, {})
+                    html.append(
+                        f'<tr>'
+                        f'<td class="oc-call">{_fmt_g(c.get("delta"))}</td>'
+                        f'<td class="oc-call">{_fmt_p(c.get("bid"))}</td>'
+                        f'<td class="oc-call">{_fmt_p(c.get("ask"))}</td>'
+                        f'<td class="oc-call">{_fmt_iv(c.get("impliedVol"))}</td>'
+                        f'<td class="oc-strike">{strike}</td>'
+                        f'<td class="oc-put">{_fmt_p(p.get("bid"))}</td>'
+                        f'<td class="oc-put">{_fmt_p(p.get("ask"))}</td>'
+                        f'<td class="oc-put">{_fmt_iv(p.get("impliedVol"))}</td>'
+                        f'<td class="oc-put">{_fmt_g(p.get("delta"))}</td>'
+                        f'</tr>'
+                    )
+                html.append('</table></div>')
+                html.append(f'<div style="text-align:center;color:#6c7086;font-size:11px;margin-top:4px;">Model prices via IBKR calculateOptionPrice · {len(all_strikes)} strikes</div>')
+                st.markdown(''.join(html), unsafe_allow_html=True)
+
+                # ── Strike detail ──
+                st.divider()
+                sel_strike = st.selectbox(
+                    'Select strike for detail', all_strikes,
+                    format_func=lambda s: f'${s}',
+                    key='opt_sel_strike'
+                )
+
+                if sel_strike is not None:
+                    call_d = calls.get(sel_strike, {})
+                    put_d = puts.get(sel_strike, {})
+
+                    st.subheader(f'Strike ${sel_strike}  |  Expiry {expiry}')
+
+                    dc1, dc2 = st.columns(2)
+                    with dc1:
+                        st.markdown('##### 🟢 CALL')
+                        if call_d:
+                            pc1, pc2, pc3, pc4 = st.columns(4)
+                            pc1.metric('Bid', f'${_fmt_p(call_d.get("bid"))}')
+                            pc2.metric('Ask', f'${_fmt_p(call_d.get("ask"))}')
+                            pc3.metric('Last', f'${_fmt_p(call_d.get("last"))}')
+                            pc4.metric('Volume', str(call_d.get('volume') or '-'))
+                            gc1, gc2, gc3, gc4, gc5 = st.columns(5)
+                            gc1.metric('Delta', _fmt_g(call_d.get('delta')))
+                            gc2.metric('Gamma', _fmt_g(call_d.get('gamma')))
+                            gc3.metric('Theta', _fmt_g(call_d.get('theta')))
+                            gc4.metric('Vega', _fmt_g(call_d.get('vega')))
+                            gc5.metric('IV', _fmt_iv(call_d.get('impliedVol')))
+                        else:
+                            st.caption('No call at this strike')
+
+                    with dc2:
+                        st.markdown('##### 🔴 PUT')
+                        if put_d:
+                            pc1, pc2, pc3, pc4 = st.columns(4)
+                            pc1.metric('Bid', f'${_fmt_p(put_d.get("bid"))}')
+                            pc2.metric('Ask', f'${_fmt_p(put_d.get("ask"))}')
+                            pc3.metric('Last', f'${_fmt_p(put_d.get("last"))}')
+                            pc4.metric('Volume', str(put_d.get('volume') or '-'))
+                            gc1, gc2, gc3, gc4, gc5 = st.columns(5)
+                            gc1.metric('Delta', _fmt_g(put_d.get('delta')))
+                            gc2.metric('Gamma', _fmt_g(put_d.get('gamma')))
+                            gc3.metric('Theta', _fmt_g(put_d.get('theta')))
+                            gc4.metric('Vega', _fmt_g(put_d.get('vega')))
+                            gc5.metric('IV', _fmt_iv(put_d.get('impliedVol')))
+                        else:
+                            st.caption('No put at this strike')
+
+                    # ── Chart with timeframe toggle ──
+                    st.divider()
+                    tf = st.radio('Timeframe', ['Daily', 'Hourly'], horizontal=True, key='opt_tf')
+                    if st.session_state.data is not None:
+                        d = st.session_state.data
+                        lookback = 120 if tf == 'Daily' else 30
+                        d_plot = d.iloc[-lookback:] if len(d) > lookback else d
+
+                        fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                                           vertical_spacing=0.03, row_heights=[0.7, 0.3])
+                        colors = ['rgba(166,227,161,0.5)' if d_plot['close'].iloc[i] >= d_plot['open'].iloc[i]
+                                  else 'rgba(243,139,168,0.5)' for i in range(len(d_plot))]
+                        fig.add_trace(go.Candlestick(
+                            x=d_plot['date'], open=d_plot['open'], high=d_plot['high'],
+                            low=d_plot['low'], close=d_plot['close'],
+                            name=ticker, increasing_line_color='#a6e3a1', decreasing_line_color='#f38ba8'
+                        ), row=1, col=1)
+                        fig.add_trace(go.Bar(
+                            x=d_plot['date'], y=d_plot['volume'],
+                            marker_color=colors, showlegend=False
+                        ), row=2, col=1)
+                        fig.add_hline(y=sel_strike, line_dash='dash', line_color='#f9e2af',
+                                     row=1, col=1, annotation_text=f'Strike {sel_strike}')
+                        fig.update_layout(
+                            height=400, template='plotly_dark',
+                            showlegend=False, margin=dict(l=0, r=0, t=0, b=0)
+                        )
+                        fig.update_xaxes(rangeslider_visible=False)
+                        st.plotly_chart(fig, use_container_width=True, key='opt_chart')
+                    else:
+                        st.info('Load trading data first (sidebar → Run All Strategies) to enable chart.')
+
+# TAB 9 — Top 10 Strategy Lab
+with t9:
+    st.markdown('## Top 10 Strategy Lab' if st.session_state.lang=='en' else '## Top 10 策略实验室')
+
+    # Year range + run controls
+    c1, c2, c3, c4 = st.columns([1.5, 1.5, 1, 1])
+    with c1:
+        start_yr = st.number_input('Start Year', 1995, 2030,
+                                   value=st.session_state.get('top10_start', 2000),
+                                   key='top10_start_input',
+                                   on_change=lambda: st.session_state.update(
+                                       {'top10_start': st.session_state.top10_start_input}))
+    with c2:
+        end_yr = st.number_input('End Year', 1995, 2030,
+                                 value=st.session_state.get('top10_end', 2026),
+                                 key='top10_end_input',
+                                 on_change=lambda: st.session_state.update(
+                                     {'top10_end': st.session_state.top10_end_input}))
+    with c3:
+        st.write(''); st.write('')
+        run_btn = st.button('▶ Run', key='run_top10', help='Run all 6 Top 10 strategies',
+                            use_container_width=True)
+    with c4:
+        st.write(''); st.write('')
+        st.caption(f'QQQ Top 10 Universe')
+
+    if run_btn:
+        sy = st.session_state.get('top10_start', 2000)
+        ey = st.session_state.get('top10_end', 2026)
+        with st.spinner(f'Running {sy}-{ey}...'):
+            from top10_strategies import run_all
+            st.session_state.top10_results = run_all(sy, ey, st.session_state.get('capital', 100000))
+
+    if 'top10_results' in st.session_state and st.session_state.top10_results:
+        results = st.session_state.top10_results
+        cap = st.session_state.get('capital', 100000)
+        sy = st.session_state.get('top10_start', 2000)
+        ey = st.session_state.get('top10_end', 2026)
+
+        st.caption(f'Backtest: {sy}-{ey} | Starting Capital: ${cap:,.0f} | Benchmarks: SPY, QQQ Top 10')
+
+        # Metrics comparison grid
+        mc1, mc2, mc3, mc4 = st.columns(4)
+        for col, (key, label) in zip([mc1, mc2, mc3, mc4],
+                                      [('cagr', 'CAGR %'), ('sharpe', 'Sharpe'), ('mdd', 'Max DD %'), ('calmar', 'Calmar')]):
+            with col:
+                st.markdown(f'**{label}**')
+                for name, r in results.items():
+                    if r is None: continue
+                    short = name.split(':')[1].strip() if ':' in name else name
+                    st.metric(short, f"{r.get(key, 0):.2f}" if key in ('sharpe','calmar') else f"{r.get(key, 0):.1f}%")
+
+        st.divider()
+
+        # Equity curves
+        fig = go.Figure()
+        colors = {
+            'Buy & Hold': '#00ff88', 'Market Leaders': '#4488ff',
+            'Momentum Top10': '#ffaa00', 'Institutional': '#ff4488',
+            'Mkt Leaders Agg': '#00ccff', 'Momentum Agg': '#ff6600',
+        }
+        for name, r in results.items():
+            if r is None or not r.get('equity_curve'): continue
+            short = name.split(':')[1].strip() if ':' in name else name
+            eq = r['equity_curve']
+            line_color = colors.get(short, '#888888')
+            dash = 'solid' if 'Agg' not in short else 'dash'
+            fig.add_trace(go.Scatter(
+                x=[e['date'] for e in eq], y=[e['equity']/cap*100 for e in eq],
+                mode='lines', name=short, line=dict(width=2, color=line_color, dash=dash)
+            ))
+        fig.update_layout(title='Equity Growth (100 = Starting Capital)', template='plotly_dark',
+                          height=400, margin=dict(l=0,r=0,t=40,b=0), hovermode='x unified')
+        st.plotly_chart(fig, use_container_width=True, key='top10_equity')
+
+        # Strategy detail
+        sel_name = st.selectbox('Strategy detail', [n for n, r in results.items() if r is not None], key='top10_sel')
+        sel = results.get(sel_name)
+        if sel:
+            dc1, dc2, dc3, dc4, dc5, dc6 = st.columns(6)
+            dc1.metric('Total Return', f"{sel.get('ret',0):.1f}%")
+            dc2.metric('CAGR', f"{sel.get('cagr',0):.1f}%")
+            dc3.metric('Sharpe', f"{sel.get('sharpe',0):.2f}")
+            dc4.metric('Sortino', f"{sel.get('sortino',0):.2f}")
+            dc5.metric('Max DD', f"{sel.get('mdd',0):.1f}%")
+            dc6.metric('Win Rate', f"{sel.get('win_rate',0):.1f}%")
+
+            if sel.get('yearly'):
+                rows = []
+                for yh in sel['yearly']:
+                    tkrs = list(yh.get('holdings',{}).keys())
+                    rows.append({'Year': yh['year'], 'Date': yh.get('date',''),
+                                 'Equity': f"${yh.get('equity',0):,.0f}",
+                                 '#Pos': len(tkrs), 'Holdings': ', '.join(tkrs[:6])})
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True, height=400)
+
+            yrs = [yh['year'] for yh in sel.get('yearly',[])]
+            if yrs:
+                ysel = st.selectbox('Year', yrs, key='top10_ysel')
+                for yh in sel.get('yearly',[]):
+                    if yh['year'] != ysel: continue
+                    dr = []
+                    for tkr, h in sorted(yh.get('holdings',{}).items()):
+                        dr.append({'Ticker':tkr, 'Shares':h.get('shares',0), 'Price':f"${h.get('px',0):.2f}", 'Cost':f"${h.get('cost',0):,.0f}"})
+                    if dr: st.dataframe(pd.DataFrame(dr), use_container_width=True, hide_index=True)
+                    break
     else:
-        if ttErr: st.warning(f'Tiger: {ttErr}')
-        else: st.info('pip install tigeropen')
+        st.info('Top 10 strategies run automatically with "Run All Strategies".')
+
+# TAB 10 — AI Thematic Momentum Rotation
+with t10:
+    st.header(L('aithematic') + (' Momentum Rotation' if st.session_state.lang=='en' else ' 动量轮动'))
+
+    # Date range + Run controls
+    c1, c2, c3 = st.columns([1.5, 1.5, 1])
+    with c1:
+        ai_start = st.number_input(L('start_yr'), 2010, 2030,
+                                   value=st.session_state.get('ai_start_yr', 2022),
+                                   key='ai_start_yr')
+    with c2:
+        ai_end = st.number_input(L('end_yr'), 2010, 2030,
+                                 value=st.session_state.get('ai_end_yr', 2026),
+                                 key='ai_end_yr')
+    with c3:
+        st.write(''); st.write('')
+        run_btn = st.button('▶ ' + L('run_backtest'), key='run_ai', use_container_width=True)
+
+    if run_btn:
+        sd = f'{ai_start}-01-01'; ed = f'{ai_end}-12-31'
+        with st.spinner(f'Running AI Thematic backtest {ai_start}-{ai_end}...'):
+            from ai_strategies.backtest import run_all_strategies, run_benchmarks
+            results = run_all_strategies(sd, ed, st.session_state.get('capital', 100000))
+            st.session_state.ai_results = results
+            st.session_state.ai_benchmarks = run_benchmarks(sd, ed, st.session_state.get('capital', 100000))
+
+    if 'ai_results' in st.session_state and st.session_state.ai_results:
+        results = st.session_state.ai_results
+        bm = st.session_state.ai_benchmarks
+        cap = st.session_state.get('capital', 100000)
+        sy = ai_start; ey = ai_end
+
+        # Strategy summary table
+        st.markdown('**' + L('ai_strategies') + '**')
+        summary_rows = []
+        color_map = ['#00ff88', '#4488ff', '#ffdd00', '#ff44cc']
+        for i, (name, r) in enumerate(results.items()):
+            label = name.split(': ')[1] if ': ' in name else name
+            summary_rows.append({
+                'Strategy': label,
+                'Return': str(round(r['total_ret'])) + '%',
+                'CAGR': str(round(r['cagr'])) + '%',
+                'Sharpe': str(round(r['sharpe'], 2)),
+                'MDD': str(round(r['mdd'])) + '%',
+                'Refresh': 'Frozen' if 'Frozen' in name else ('12M' if '12M' in name else ('6M' if '6M' in name else '3M')),
+                'Fees': '${:,.0f}'.format(r.get('fees_paid', 0)),
+            })
+        st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+
+        st.caption(f'Backtest: {sy}-{ey} | Capital: ${cap:,.0f} | SP500+NQ100 Universe | Signal T, Exec T+1 | 0.10% costs/side')
+
+        # Equity curve
+        fig_eq = go.Figure()
+        for i, (name, r) in enumerate(results.items()):
+            if r.get('equity_curve'):
+                eq = r['equity_curve']
+                short = name.split(': ')[1] if ': ' in name else name
+                fig_eq.add_trace(go.Scatter(
+                    x=[e['date'] for e in eq], y=[e['equity']/cap*100 for e in eq],
+                    mode='lines', name=short, line=dict(width=2, color=color_map[i])))
+        # Benchmark QQQ
+        if bm and 'QQQ B&H' in bm and bm['QQQ B&H'].get('equity_curve'):
+            qeq = bm['QQQ B&H']['equity_curve']
+            fig_eq.add_trace(go.Scatter(x=[e['date'] for e in qeq], y=[e['equity']/cap*100 for e in qeq],
+                                         mode='lines', name='QQQ B&H', line=dict(width=1, color='#6c7086', dash='dot')))
+        fig_eq.update_layout(title=L('equity_growth'), template='plotly_dark', height=350,
+                              margin=dict(l=0,r=0,t=35,b=0), hovermode='x unified',
+                              xaxis_range=[f'{sy}-01-01', f'{ey}-12-31'])
+        st.plotly_chart(fig_eq, use_container_width=True, key='ai_equity_chart')
+
+        # ── Regime + Greeks row ──
+        rc1, rc2 = st.columns(2)
+        with rc1:
+            st.markdown('**' + L('market_regime') + '**')
+            if results.get("S1: Frozen Universe", {}).get('regime_history'):
+                rh = results.get('S1: Frozen Universe', {}).get('regime_history', [])
+                in_pct = sum(1 for x in rh if x.get('state') in ('risk_on', 'reduced')) / len(rh) * 100
+                st.metric(L('in_market_pct'), f'{in_pct:.0f}%')
+                reg_counts = {}
+                for x in rh:
+                    r = x.get('state', 'normal')
+                    reg_counts[r] = reg_counts.get(r, 0) + 1
+                for reg, cnt in sorted(reg_counts.items()):
+                    st.caption(f'{reg}: {cnt} weeks ({cnt/len(rh)*100:.0f}%)')
+
+        with rc2:
+            st.markdown('**' + L('portfolio_greeks') + ' (Latest)**')
+            if results.get("S1: Frozen Universe", {}).get('greeks_history'):
+                g = results.get('S1: Frozen Universe', {}).get('greeks_history', [{}])[-1]
+                gc1, gc2, gc3, gc4 = st.columns(4)
+                gc1.metric('Delta', f"{g.get('delta', 0):.2f}")
+                gc2.metric('Gamma', f"{g.get('gamma', 0):.4f}")
+                gc3.metric('Theta', f"{g.get('theta', 0):.4f}")
+                gc4.metric('Vega', f"{g.get('vega', 0):.4f}")
+
+        # ── Per-Strategy Trade Log ──
+        st.divider()
+        st.markdown('**' + L('trade_log') + ' — ' + L('select_strategy') + '**')
+
+        # Build strategy list from results
+        strat_trade_map = {}
+        for key, r in results.items():
+            if r and r.get('trades'):
+                label = key.split(': ')[1] if ': ' in key else key
+                strat_trade_map[label] = r
+        for key, label in [('S2: Dynamic Annual', 'S2: Annual (12M)'),
+                           ('S3: Dynamic Semi-Annual', 'S3: 6-Month'),
+                           ('S4: Dynamic Quarterly', 'S4: 3-Month')]:
+            r = bm.get(key, {}) if bm else {}
+            if r and r.get('trades'):
+                strat_trade_map[label] = r
+
+        sel_strat = st.selectbox('Strategy', list(strat_trade_map.keys()), key='ai_trade_sel')
+        sel_r = strat_trade_map.get(sel_strat, results.get('S1: Frozen Universe', {}))
+
+        # Trade stats for selected strategy
+        tc1, tc2, tc3, tc4, tc5 = st.columns(5)
+        tc1.metric(L('total_trades'), sel_r.get('n_trades', 0))
+        tc2.metric(L('win_rate'), f"{sel_r.get('win_rate', 0):.1f}%")
+        tc3.metric(L('equity_buys'), sel_r.get('equity_trades', 0))
+        tc4.metric(L('option_trades'), sel_r.get('option_trades', 0))
+        tc5.metric(L('calmar'), f"{sel_r.get('calmar', 0):.2f}")
+
+        # Trade log table
+        trades = sel_r.get('trades', [])
+        if trades:
+            with st.expander(f'Trade Log: {sel_strat} ({len(trades)} trades)', expanded=True):
+                tdf = pd.DataFrame(trades)
+                # New engine fields: signal_date, execution_date, side, ticker, shares,
+                # signal_price, execution_price, gross, fee, slippage_pct, reason, momentum_score
+                cols = ['signal_date', 'execution_date', 'ticker', 'side', 'shares',
+                        'signal_price', 'execution_price', 'gross', 'fee', 'reason']
+                if not tdf.empty:
+                    avail = [c for c in cols if c in tdf.columns]
+                    # Format prices and compute diff%
+                    if 'signal_price' in tdf.columns:
+                        tdf['signal_price'] = tdf['signal_price'].round(2)
+                    if 'execution_price' in tdf.columns:
+                        tdf['execution_price'] = tdf['execution_price'].round(2)
+                    if 'gross' in tdf.columns:
+                        tdf['gross'] = tdf['gross'].round(0).astype(int)
+                    if 'fee' in tdf.columns:
+                        tdf['fee'] = tdf['fee'].round(2)
+                    # Compute buy/sell price diff %
+                    if 'signal_price' in tdf.columns and 'execution_price' in tdf.columns:
+                        mask = tdf['signal_price'] > 0
+                        tdf['diff_pct'] = ''
+                        tdf.loc[mask, 'diff_pct'] = (
+                            (tdf.loc[mask, 'execution_price'] - tdf.loc[mask, 'signal_price'])
+                            / tdf.loc[mask, 'signal_price'] * 100
+                        ).round(2).astype(str) + '%'
+                    avail = [c for c in cols if c in tdf.columns] + (['diff_pct'] if 'diff_pct' in tdf.columns else [])
+                    st.dataframe(tdf[avail], use_container_width=True, height=350)
+
+        # ── Reason legend ──
+        legend_en = {
+            'Open': 'BUY — new position opened (target weight met, initial entry)',
+            'Add': 'BUY — existing position increased (weight raised to target)',
+            'Trim': 'SELL (PARTIAL) — overweight reduced to target (drift correction, position stays open)',
+            'Close:Rank{N}': 'SELL (FULL) — momentum rank fell below Top 5, entire position closed',
+            'Close:Rank99': 'SELL (FULL) — ticker no longer in ranked candidates (failed >50SMA / mom<=0)',
+            'Close:TrendFail': 'SELL (FULL) — price dropped below 100-day SMA',
+            'Close:RSFail': 'SELL (FULL) — relative strength below sector median',
+            'Close:RegimeOFF': 'SELL (FULL) — multi-factor regime score < 40%, all to cash',
+            'diff_pct > 0': 'Execution price worse than signal (gap/slippage on BUY); negative = favorable on SELL',
+        }
+        legend_zh = {
+            'Open': '买入（开仓）— 新建仓位，从零到目标权重',
+            'Add': '买入（加仓）— 增加现有仓位至更高目标权重',
+            'Trim': '卖出（减仓）— 超配仓位削减至目标权重，持仓保留',
+            'Close:Rank{N}': '卖出（清仓）— 动量排名跌出前 5',
+            'Close:Rank99': '卖出（清仓）— 不再符合排名条件（跌破50SMA/动量转负）',
+            'Close:TrendFail': '卖出（清仓）— 跌破 100 日均线',
+            'Close:RSFail': '卖出（清仓）— 相对强度弱于板块中位数',
+            'Close:RegimeOFF': '卖出（清仓）— 多因子 Regime 评分 < 40%，全仓转现金',
+            'diff_pct > 0': '成交价差于信号价（买入滑点/跳空）；负值 = 卖出有利',
+        }
+        with st.expander('Trade Reason Legend / 交易原因注解'):
+            leg = legend_zh if st.session_state.lang=='zh' else legend_en
+            lr = [{'Reason / 原因': k, 'Explanation / 解释': v} for k, v in leg.items()]
+            st.dataframe(pd.DataFrame(lr), use_container_width=True, hide_index=True)
+
+        # ── Allocation timeline ──
+        if results.get("S1: Frozen Universe", {}).get('allocation_history'):
+            with st.expander('Allocation History'):
+                alloc_rows = []
+                for ah in results.get('S1: Frozen Universe', {}).get('allocation_history', [])[-20:]:
+                    for tkr, h in ah.get('holdings', {}).items():
+                        alloc_rows.append({'Date': str(ah['date'])[:10], 'Ticker': tkr,
+                                           'Type': h.get('type', 'equity'),
+                                           'Shares': h.get('shares', 0),
+                                           'Entry Px': h.get('entry_px', 0)})
+                if alloc_rows:
+                    st.dataframe(pd.DataFrame(alloc_rows), use_container_width=True, height=300)
+
+        # ── Benchmark comparison ──
+        bm = st.session_state.ai_benchmarks
+        if bm:
+            with st.expander('Benchmark Comparison'):
+                bm_rows = []
+                for name, b in bm.items():
+                    bm_rows.append({'Benchmark': name, 'Return %': b.get('total_ret', 'N/A'),
+                                    'CAGR %': b.get('cagr', 'N/A'), 'Years': b.get('years', 'N/A')})
+                st.dataframe(pd.DataFrame(bm_rows), use_container_width=True, hide_index=True)
+
+        # ── Strategy Reference Table ──
+        st.divider()
+        st.markdown('**' + L('strategy_ref') + '**')
+        ref_rows = [
+            {'Strategy': 'S1: Fixed Universe', 'Universe': '6 themes, 17 fixed tickers',
+             'Rebalance': 'Weekly', 'Ranking': '0.6*3M + 0.4*6M momentum',
+             'Entry Filters': '>50SMA, momentum>0', 'Exit': 'Rank>5 or <50SMA or mom<0',
+             'Risk Controls': 'QQQ+SMH>200SMA regime filter', 'Re-selection': 'N/A (fixed list)'},
+            {'Strategy': 'S2: Dynamic Annual', 'Universe': '6 themes, 36 candidate pool',
+             'Rebalance': 'Weekly', 'Ranking': '0.6*3M + 0.4*6M momentum',
+             'Entry Filters': '>50SMA, momentum>0', 'Exit': 'Rank>5 or <50SMA or mom<0',
+             'Risk Controls': 'QQQ+SMH>200SMA regime filter', 'Re-selection': 'Every 12 months (Jan)'},
+            {'Strategy': 'S3: Dynamic 6-Month', 'Universe': '6 themes, 36 candidate pool',
+             'Rebalance': 'Weekly', 'Ranking': '0.6*3M + 0.4*6M momentum',
+             'Entry Filters': '>50SMA, momentum>0', 'Exit': 'Rank>5 or <50SMA or mom<0',
+             'Risk Controls': 'QQQ+SMH>200SMA regime filter', 'Re-selection': 'Every 6 months (Jan/Jul)'},
+            {'Strategy': 'S4: Dynamic 3-Month', 'Universe': '6 themes, 36 candidate pool',
+             'Rebalance': 'Weekly', 'Ranking': '0.6*3M + 0.4*6M momentum',
+             'Entry Filters': '>50SMA, momentum>0', 'Exit': 'Rank>5 or <50SMA or mom<0',
+             'Risk Controls': 'QQQ+SMH>200SMA regime filter', 'Re-selection': 'Every 3 months (Jan/Apr/Jul/Oct)'},
+        ]
+        st.dataframe(pd.DataFrame(ref_rows), use_container_width=True, hide_index=True,
+                     column_config={
+                         'Strategy': st.column_config.TextColumn(width='small'),
+                         'Universe': st.column_config.TextColumn(width='medium'),
+                         'Rebalance': st.column_config.TextColumn(width='small'),
+                         'Ranking': st.column_config.TextColumn(width='medium'),
+                         'Entry Filters': st.column_config.TextColumn(width='medium'),
+                         'Exit': st.column_config.TextColumn(width='medium'),
+                         'Risk Controls': st.column_config.TextColumn(width='medium'),
+                         'Re-selection': st.column_config.TextColumn(width='medium'),
+                     })
+
+    else:
+        st.info('Click "▶ Run AI Backtest" to start the AI Thematic Momentum analysis.')
+        st.caption('Strategy: 6 AI themes, 17 tickers, weekly weighted-momentum ranking (Top 3), QQQ+SMH regime filter, DITM call overlay')
+
+# TAB 11 — AI Scoring Lab (Institutional Rotation Engine)
+with t11:
+    st.header("AI Scoring Lab")
+
+    c1, c2, c3 = st.columns([1.5, 1.5, 1])
+    with c1:
+        s_start = st.number_input("Start Year", 2010, 2030,
+            value=st.session_state.get("scoring_start", 2022), key="scoring_start")
+    with c2:
+        s_end = st.number_input("End Year", 2010, 2030,
+            value=st.session_state.get("scoring_end", 2026), key="scoring_end")
+    with c3:
+        st.write(""); st.write("")
+        run_scoring = st.button("Run Scoring", key="run_scoring", use_container_width=True)
+
+    if run_scoring:
+        sd = f"{s_start}-01-01"; ed = f"{s_end}-12-31"
+        with st.spinner(f"Running Institutional Scoring Engine {s_start}-{s_end}..."):
+            from ai_strategies.scoring_backtest import run_all_scoring
+            results = run_all_scoring(sd, ed, st.session_state.get("capital", 100000))
+            st.session_state.scoring_results = results
+
+    if "scoring_results" in st.session_state and st.session_state.scoring_results:
+        results = st.session_state.scoring_results
+        cap = st.session_state.get("capital", 100000)
+
+        rows = []
+        for name, r in results.items():
+            label = name.split(": ")[1] if ": " in name else name
+            rows.append({"Strategy": label,
+                "Return": str(round(r["total_ret"])) + "%",
+                "CAGR": str(round(r["cagr"])) + "%",
+                "Sharpe": str(round(r["sharpe"], 2)),
+                "MDD": str(round(r["mdd"])) + "%",
+                "Refresh": "Frozen" if "Frozen" in name else ("12M" if "Annual" in name else ("6M" if "6-Month" in name else "3M")),
+                "Universe": r.get("universe_size", "?"),
+                "Trades": r["n_trades"],
+            })
+        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.caption(f"Backtest: {s_start}-{s_end} | 23 AI Themes | 6-Factor Composite | Hierarchical Theme Ranking | 4-Factor Regime | Signal T / Exec T+1 | 0.10% costs/side")
+
+        # Equity curve
+        fig_eq = go.Figure()
+        colors = ["#00ff88", "#4488ff", "#ffdd00", "#ff44cc"]
+        for i, (name, r) in enumerate(results.items()):
+            if r.get("equity_curve"):
+                eq = r["equity_curve"]
+                short = name.split(": ")[1] if ": " in name else name
+                fig_eq.add_trace(go.Scatter(
+                    x=[e["date"] for e in eq], y=[e["equity"]/cap*100 for e in eq],
+                    mode="lines", name=short, line=dict(width=2, color=colors[i])))
+        fig_eq.update_layout(title="Equity Growth", template="plotly_dark", height=350,
+            margin=dict(l=0,r=0,t=35,b=0), hovermode="x unified",
+            xaxis_range=[f"{s_start}-01-01", f"{s_end}-12-31"])
+        st.plotly_chart(fig_eq, use_container_width=True, key="scoring_equity_chart")
+
+        # Scoring Dashboard
+        st.divider()
+        st.markdown("### Factor Scoring Dashboard (Latest Week)")
+        r1 = results.get(list(results.keys())[0], {})
+        latest = r1.get("latest_scored", [])
+        if latest:
+            scored_df = pd.DataFrame(latest)
+            def score_color(val):
+                if val >= 0.75: return "background-color: rgba(0,255,136,0.25); color: #00ff88; font-weight: bold"
+                if val >= 0.60: return "background-color: rgba(68,136,255,0.2); color: #89b4fa"
+                if val >= 0.45: return "background-color: rgba(255,221,0,0.15); color: #f9e2af"
+                return "color: #6c7086"
+            display_cols = ["ticker","final_score","mom_score","rs_score","earnings_score",
+                "ai_exposure_score","flow_score","vol_quality_score","themes","rank"]
+            avail = [c for c in display_cols if c in scored_df.columns]
+            styled = scored_df[avail].head(30).style.applymap(
+                score_color, subset=["final_score"]).format({
+                "final_score": "{:.3f}","mom_score": "{:.3f}","rs_score": "{:.3f}",
+                "earnings_score": "{:.3f}","ai_exposure_score": "{:.3f}",
+                "flow_score": "{:.3f}","vol_quality_score": "{:.3f}",
+            })
+            st.dataframe(styled, use_container_width=True, height=600)
+
+        # Scoring Legend
+        st.divider()
+        st.markdown("### Scoring Color Legend")
+        leg = [
+            ["0.75 - 1.00", "Green", "Elite: top-tier AI infrastructure leaders"],
+            ["0.60 - 0.75", "Blue", "Strong: solid AI exposure + momentum + fundamentals"],
+            ["0.45 - 0.60", "Yellow", "Moderate: partial AI exposure or mixed signals"],
+            ["0.00 - 0.45", "Gray", "Weak: low AI exposure or negative momentum"],
+        ]
+        st.dataframe(pd.DataFrame(leg, columns=["Score Range","Color","Description"]),
+            use_container_width=True, hide_index=True)
+
+        # Factor Weights
+        st.divider()
+        st.markdown("### Factor Weights (Section 5)")
+        fw = [
+            ["Momentum (12M-1M)", "35%", "close[t-21]/close[t-252]-1, percentile-ranked"],
+            ["Relative Strength", "20%", "3M return minus cross-sectional median"],
+            ["Earnings Revision", "15%", "4Q return as revenue growth proxy"],
+            ["AI Exposure Score", "15%", "Theme-based 0.0-1.0 exposure score"],
+            ["Institutional Flow", "10%", "close/SMA_50, percentile-ranked"],
+            ["Volatility Quality", "5%", "1 - percentile_rank(ATR_20/close)"],
+        ]
+        st.dataframe(pd.DataFrame(fw, columns=["Factor","Weight","Formula"]),
+            use_container_width=True, hide_index=True)
+
+        # Trade Log
+        st.divider()
+        st.markdown("### Trade Log")
+        trade_map = {}
+        for key, r in results.items():
+            if r and r.get("trades"):
+                label = key.split(": ")[1] if ": " in key else key
+                trade_map[label] = r
+        sel_strat = st.selectbox("Strategy", list(trade_map.keys()), key="scoring_trade_sel")
+        sel_r = trade_map.get(sel_strat, r1)
+        trades = sel_r.get("trades", [])
+        if trades:
+            with st.expander(f"Trade Log: {sel_strat} ({len(trades)} trades)", expanded=False):
+                tdf = pd.DataFrame(trades)
+                c = ["signal_date","execution_date","ticker","side","shares","signal_price","execution_price","gross","fee","reason"]
+                av = [x for x in c if x in tdf.columns]
+                if "signal_price" in tdf.columns: tdf["signal_price"] = tdf["signal_price"].round(2)
+                if "execution_price" in tdf.columns: tdf["execution_price"] = tdf["execution_price"].round(2)
+                if "gross" in tdf.columns: tdf["gross"] = tdf["gross"].round(0).astype(int)
+                if "fee" in tdf.columns: tdf["fee"] = tdf["fee"].round(2)
+                if "signal_price" in tdf.columns and "execution_price" in tdf.columns:
+                    m = tdf["signal_price"] > 0
+                    tdf["diff_pct"] = ""
+                    tdf.loc[m, "diff_pct"] = ((tdf.loc[m,"execution_price"]-tdf.loc[m,"signal_price"])/tdf.loc[m,"signal_price"]*100).round(2).astype(str)+"%"
+                st.dataframe(tdf[av+(["diff_pct"] if "diff_pct" in tdf.columns else [])], use_container_width=True, height=300)
+
+        # Regime
+        st.divider()
+        if r1.get("regime_history"):
+            rh = r1["regime_history"]
+            ip = sum(1 for x in rh if x.get("state") in ("FULL_RISK_ON","MODERATE_RISK"))/len(rh)*100
+            st.metric("In-Market % (Section 4 Regime)", f"{ip:.0f}%")
+            rc = {}
+            for x in rh:
+                s = x.get("state","?")
+                rc[s] = rc.get(s,0)+1
+            for s, c in sorted(rc.items()):
+                st.caption(f"{s}: {c} weeks ({c/len(rh)*100:.0f}%)")
+
+    else:
+        st.info("Click Run Scoring to start the full institutional 6-factor composite scoring engine.")
+        st.caption("23 AI Themes | 6-Factor Composite | Hierarchical Theme Ranking | 4-Factor Equal-Weight Regime | Signal T / Exec T+1 | 0.10% costs/side")
+
+# TAB 12 — Institutional Multi-Layer Theme Dashboard
+with t12:
+    st.header("Institutional Multi-Layer Theme Dashboard")
+
+    c1, c2, c3 = st.columns([1.5, 1.5, 1])
+    with c1:
+        ml_start = st.number_input("Start Year", 2010, 2030,
+            value=st.session_state.get("ml_start", 2024), key="ml_start")
+    with c2:
+        ml_end = st.number_input("End Year", 2010, 2030,
+            value=st.session_state.get("ml_end", 2026), key="ml_end")
+    with c3:
+        st.write(""); st.write("")
+        run_ml = st.button("Run Analysis", key="run_ml", use_container_width=True)
+
+    if run_ml:
+        sd = f"{ml_start}-01-01"; ed = f"{ml_end}-12-31"
+        with st.spinner(f"Running Multi-Layer Analysis {ml_start}-{ml_end}..."):
+            from ai_strategies.scoring_backtest import run_all_scoring
+            from ai_strategies import rotation as rot, scoring, themes as th
+            results = run_all_scoring(sd, ed, st.session_state.get("capital", 100000))
+            st.session_state.ml_results = results
+
+    if "ml_results" in st.session_state and st.session_state.ml_results:
+        results = st.session_state.ml_results
+        r1 = results.get(list(results.keys())[0], {})
+
+        # ── LAYER 1: Theme Heatmap ──
+        st.divider()
+        st.markdown("### Layer 1-2: Theme Score Heatmap (23 AI Themes)")
+
+        theme_scores = r1.get("latest_theme_scores", [])
+        if isinstance(theme_scores, pd.DataFrame):
+            theme_df = theme_scores
+        elif theme_scores:
+            theme_df = pd.DataFrame(theme_scores)
+        else:
+            theme_df = pd.DataFrame()
+
+        if not theme_df.empty:
+            # Color bars
+            theme_df["color_bar"] = theme_df["avg_score"].apply(
+                lambda s: f"background-color: rgba(0,255,136,{s:.2f})" if s > 0.5
+                else f"background-color: rgba(255,170,0,{s:.2f})" if s > 0.3
+                else f"background-color: rgba(255,68,68,{max(0.1,s):.2f})")
+            display = theme_df[["theme","avg_score","top_stock","top_score","n_stocks","max_candidates"]]
+            display["avg_score"] = display["avg_score"].apply(lambda x: f"{x:.3f}")
+            display["top_score"] = display["top_score"].apply(lambda x: f"{x:.3f}")
+            st.dataframe(display, use_container_width=True, hide_index=True, height=500)
+
+        # ── LAYER 2: Rotation Detection ──
+        st.divider()
+        st.markdown("### Layer 3: Capital Rotation Detection")
+
+        acc = r1.get("accelerating", [])
+        dec = r1.get("decelerating", [])
+        signals = r1.get("rotation_signals", [])
+
+        if acc or dec:
+            rc1, rc2 = st.columns(2)
+            with rc1:
+                st.markdown("**Accelerating Themes** (rank rising)")
+                if acc:
+                    adf = pd.DataFrame(acc)
+                    st.dataframe(adf[["theme","rank_change","intensity","prev_rank","curr_rank"]],
+                        use_container_width=True, hide_index=True)
+                else:
+                    st.caption("No accelerating themes detected")
+            with rc2:
+                st.markdown("**Decelerating Themes** (rank falling)")
+                if dec:
+                    ddf = pd.DataFrame(dec)
+                    st.dataframe(ddf[["theme","rank_change","intensity","prev_rank","curr_rank"]],
+                        use_container_width=True, hide_index=True)
+                else:
+                    st.caption("No decelerating themes detected")
+
+            if signals:
+                st.markdown("**Rotation Signals**")
+                for s in signals:
+                    st.info(s)
+        else:
+            st.caption("Rotation detection requires at least 2 weeks of data. Try a wider date range.")
+
+        # ── LAYER 3: Multi-Layer Stock Universe ──
+        st.divider()
+        st.markdown("### Layer 4: Stock Universe with Multi-Theme Membership")
+
+        latest = r1.get("latest_scored", [])
+        if latest:
+            sdf = pd.DataFrame(latest)
+            # Color by final_score
+            def score_color(val):
+                if val >= 0.75: return "background-color: rgba(0,255,136,0.25); color: #00ff88; font-weight: bold"
+                if val >= 0.60: return "background-color: rgba(68,136,255,0.2); color: #89b4fa"
+                if val >= 0.45: return "background-color: rgba(255,221,0,0.15); color: #f9e2af"
+                return "color: #6c7086"
+            display_cols = ["ticker","final_score","mom_score","rs_score","earnings_score",
+                "ai_exposure_score","flow_score","vol_quality_score","themes","rank"]
+            if "rotation_tags" in sdf.columns:
+                display_cols.append("rotation_tags")
+            display = sdf[display_cols]
+            display = display.head(25)
+            styled = display.style.applymap(score_color, subset=["final_score"]).format({
+                "final_score":"{:.3f}","mom_score":"{:.3f}","rs_score":"{:.3f}",
+                "earnings_score":"{:.3f}","ai_exposure_score":"{:.3f}",
+                "flow_score":"{:.3f}","vol_quality_score":"{:.3f}",
+            })
+            st.dataframe(styled, use_container_width=True, height=500)
+
+        # ── LAYER 4: Regime + Allocation ──
+        st.divider()
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("### Market Regime (4-Factor)")
+            if r1.get("regime_history"):
+                rh = r1["regime_history"]
+                ip = sum(1 for x in rh if x.get("state") in ("FULL_RISK_ON","MODERATE_RISK"))/len(rh)*100
+                st.metric("In-Market %", f"{ip:.0f}%")
+                rc = {}
+                for x in rh:
+                    s = x.get("state","?")
+                    rc[s] = rc.get(s,0)+1
+                for s, c in sorted(rc.items()):
+                    pct = c/len(rh)*100
+                    color = "#00ff88" if s == "FULL_RISK_ON" else "#89b4fa" if s == "MODERATE_RISK" \
+                        else "#f9e2af" if s == "DEFENSIVE" else "#f38ba8"
+                    st.markdown(f"<span style='color:{color}'>●</span> {s}: {c} weeks ({pct:.0f}%)",
+                        unsafe_allow_html=True)
+
+        with c2:
+            st.markdown("### Portfolio Allocation")
+            st.markdown("**6-Factor Institutional Scoring System**")
+            fw = [
+                ["Momentum (12M-1M)", "35%", "close[t-21]/close[t-252]-1"],
+                ["Relative Strength", "20%", "3M return vs cross-sectional median"],
+                ["Earnings Revision", "15%", "4Q return as revenue growth proxy"],
+                ["AI Exposure Score", "15%", "Theme-based 0.0-1.0"],
+                ["Institutional Flow", "10%", "close/SMA_50"],
+                ["Volatility Quality", "5%", "1 - percentile_rank(ATR_20/close)"],
+            ]
+            fwdf = pd.DataFrame(fw, columns=["Factor","Weight","Formula"])
+            st.dataframe(fwdf, use_container_width=True, hide_index=True)
+
+        # ── LAYER 5: Scoring Color Legend ──
+        st.divider()
+        st.markdown("### Scoring Color Legend")
+        leg = [
+            ["0.75 - 1.00", "Green (#00ff88)", "Elite: top-tier AI infrastructure leaders"],
+            ["0.60 - 0.75", "Blue (#4488ff)", "Strong: solid AI exposure + momentum + fundamentals"],
+            ["0.45 - 0.60", "Yellow (#ffdd00)", "Moderate: partial AI exposure or mixed signals"],
+            ["0.00 - 0.45", "Gray (#6c7086)", "Weak: low AI exposure or negative momentum"],
+        ]
+        st.dataframe(pd.DataFrame(leg, columns=["Score Range","Color","Description"]),
+            use_container_width=True, hide_index=True)
+
+        # ── Trade log ──
+        st.divider()
+        st.markdown("### Trade Log")
+        trade_map = {}
+        for key, r in results.items():
+            if r and r.get("trades"):
+                label = key.split(": ")[1] if ": " in key else key
+                trade_map[label] = r
+        sel_s = st.selectbox("Strategy", list(trade_map.keys()), key="ml_trade_sel")
+        sr = trade_map.get(sel_s, r1)
+        trades = sr.get("trades", [])
+        if trades:
+            with st.expander(f"{len(trades)} trades", expanded=False):
+                tdf = pd.DataFrame(trades)
+                c = ["signal_date","execution_date","ticker","side","shares","signal_price","execution_price","gross","fee","reason"]
+                av = [x for x in c if x in tdf.columns]
+                if "signal_price" in tdf.columns: tdf["signal_price"] = tdf["signal_price"].round(2)
+                if "execution_price" in tdf.columns: tdf["execution_price"] = tdf["execution_price"].round(2)
+                if "gross" in tdf.columns: tdf["gross"] = tdf["gross"].round(0).astype(int)
+                if "fee" in tdf.columns: tdf["fee"] = tdf["fee"].round(2)
+                st.dataframe(tdf[av], use_container_width=True, height=250)
+
+    else:
+        st.info("Click Run Analysis to activate the Multi-Layer Theme Dashboard.")
+        st.caption("23 AI Themes | 4-Layer Architecture | Rotation Detection | 6-Factor Scoring | 4-Factor Regime | Signal T / Exec T+1 | 0.10% costs/side")
 
 st.divider()
-st.caption('🐋 DataOrca v2.4')
+st.caption('🐋 DataOrca v2.5')

@@ -5,7 +5,7 @@ echo ========================================
 echo.
 cd /d "%~dp0"
 echo Installing dependencies...
-pip install streamlit yfinance plotly pandas numpy tigeropen --break-system-packages >nul 2>&1
+pip install streamlit yfinance plotly pandas numpy tigeropen ib_insync --break-system-packages >nul 2>&1
 echo.
 del dataorca.db 2>nul
 echo Starting DataOrca Terminal...

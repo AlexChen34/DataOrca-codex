@@ -1,0 +1,71 @@
+# TAB 9 — Top 10 Strategy Lab
+with t9:
+    st.header('📈 Top 10 Strategy Lab')
+
+    if 'top10_results' in st.session_state and st.session_state.top10_results:
+        results = st.session_state.top10_results
+        cap = st.session_state.get('capital', 100000)
+
+        st.caption(f'Backtest: 2000-2026 | Starting Capital: ${cap:,.0f} | Benchmarks: SPY, QQQ Top 10')
+
+        # Metrics comparison grid
+        mc1, mc2, mc3, mc4 = st.columns(4)
+        for col, (key, label) in zip([mc1, mc2, mc3, mc4],
+                                      [('cagr', 'CAGR %'), ('sharpe', 'Sharpe'), ('mdd', 'Max DD %'), ('calmar', 'Calmar')]):
+            with col:
+                st.markdown(f'**{label}**')
+                for name, r in results.items():
+                    if r is None: continue
+                    short = name.split(':')[1].strip() if ':' in name else name
+                    st.metric(short, f"{r.get(key, 0):.2f}" if key in ('sharpe','calmar') else f"{r.get(key, 0):.1f}%")
+
+        st.divider()
+
+        # Equity curves
+        fig = go.Figure()
+        colors = {'S1': '#a6e3a1', 'S2': '#89b4fa', 'S3': '#f9e2af', 'S4': '#f38ba8'}
+        for name, r in results.items():
+            if r is None or not r.get('equity_curve'): continue
+            short = name.split(':')[1].strip() if ':' in name else name
+            eq = r['equity_curve']
+            fig.add_trace(go.Scatter(
+                x=[e['date'] for e in eq], y=[e['equity']/cap*100 for e in eq],
+                mode='lines', name=short, line=dict(width=2, color=colors.get(short[:2], '#ccc'))
+            ))
+        fig.update_layout(title='Equity Growth (100 = Starting Capital)', template='plotly_dark',
+                          height=400, margin=dict(l=0,r=0,t=40,b=0), hovermode='x unified')
+        st.plotly_chart(fig, use_container_width=True, key='top10_equity')
+
+        # Strategy detail
+        sel_name = st.selectbox('Strategy detail', [n for n, r in results.items() if r is not None], key='top10_sel')
+        sel = results.get(sel_name)
+        if sel:
+            dc1, dc2, dc3, dc4, dc5, dc6 = st.columns(6)
+            dc1.metric('Total Return', f"{sel.get('ret',0):.1f}%")
+            dc2.metric('CAGR', f"{sel.get('cagr',0):.1f}%")
+            dc3.metric('Sharpe', f"{sel.get('sharpe',0):.2f}")
+            dc4.metric('Sortino', f"{sel.get('sortino',0):.2f}")
+            dc5.metric('Max DD', f"{sel.get('mdd',0):.1f}%")
+            dc6.metric('Win Rate', f"{sel.get('win_rate',0):.1f}%")
+
+            if sel.get('yearly'):
+                rows = []
+                for yh in sel['yearly']:
+                    tkrs = list(yh.get('holdings',{}).keys())
+                    rows.append({'Year': yh['year'], 'Date': yh.get('date',''),
+                                 'Equity': f"${yh.get('equity',0):,.0f}",
+                                 '#Pos': len(tkrs), 'Holdings': ', '.join(tkrs[:6])})
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True, height=400)
+
+            yrs = [yh['year'] for yh in sel.get('yearly',[])]
+            if yrs:
+                ysel = st.selectbox('Year', yrs, key='top10_ysel')
+                for yh in sel.get('yearly',[]):
+                    if yh['year'] != ysel: continue
+                    dr = []
+                    for tkr, h in sorted(yh.get('holdings',{}).items()):
+                        dr.append({'Ticker':tkr, 'Shares':h.get('shares',0), 'Price':f"${h.get('px',0):.2f}", 'Cost':f"${h.get('cost',0):,.0f}"})
+                    if dr: st.dataframe(pd.DataFrame(dr), use_container_width=True, hide_index=True)
+                    break
+    else:
+        st.info('Top 10 strategies run automatically with "Run All Strategies".')

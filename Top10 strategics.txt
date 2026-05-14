@@ -1,0 +1,852 @@
+策略1：龙头轮动 Top10
+
+
+核心思想：
+
+永远持有美国市场最核心、资金最集中的龙头公司。
+
+一、Universe（股票池）
+
+仅限：
+
+美国上市股票
+市值 > 1000亿美元
+日均成交额 > 5亿美元
+
+可选：
+
+排除金融股
+排除能源股
+
+（避免周期性太强）
+
+二、选股规则
+
+每年第一个交易日：
+
+按：
+
+Market Cap（总市值）
+
+排序。
+
+选择：
+
+前10大公司
+
+三、权重
+
+等权重：
+
+每只10%
+
+原因：
+
+防止微软/苹果占比过大
+提高超额收益
+
+四、调仓规则
+
+每年调仓一次：
+
+卖出跌出Top10的股票
+买入新进入Top10的股票
+重新等权重
+
+五、现金处理
+
+默认：
+
+永远满仓
+不做择时
+
+这是纯beta增强策略。
+
+六、风控
+MA200过滤（推荐）
+
+如果：
+
+标普500低于MA200
+
+则：
+
+全部转为现金
+
+
+恢复条件：
+
+标普500重新站上MA200
+
+再重新建仓。
+
+七、建议回测参数
+参数	建议
+
+调仓频率	年度
+手续费	0.05%
+滑点	0.02%
+股息	再投资
+数据频率	Daily
+
+八、策略特点
+优点	缺点
+简单	高度集中
+很适合AI时代	科技泡沫风险
+长期可能跑赢QQQ	回撤可能巨大
+自动拥抱赢家	风格切换会受伤
+
+九、Claude Code 回测 Prompt（策略1）
+Strategy Name:
+Market Leaders Rotation Top10
+
+Universe:
+- US listed stocks
+- Market cap > 100B
+- Average daily dollar volume > 500M
+
+Selection Rule:
+- At the first trading day of each year
+- Rank stocks by market capitalization
+- Select top 10 stocks
+
+Portfolio Construction:
+- Equal weight
+- 10% each
+
+Rebalancing:
+- Once per year
+
+Trend Filter:
+- Calculate SPY 200-day moving average
+- If SPY close < MA200:
+    Move entire portfolio to cash or SGOV
+- Re-enter when SPY close > MA200
+
+Execution:
+- Use next-day open prices
+
+Backtest Settings:
+- Start date: 2000-01-01
+- Include dividends
+- Transaction cost: 0.05%
+- Slippage: 0.02%
+
+Metrics:
+- CAGR
+- Max Drawdown
+- Sharpe Ratio
+- Sortino Ratio
+- Volatility
+- Annual Returns
+- Rolling 3Y returns
+
+Benchmark:
+- SPY
+- QQQ
+
+
+策略2：动量 Top10 + MA200
+
+这个是真正更强的版本。
+
+很多量化基金本质都类似。
+
+核心思想
+
+买过去12个月最强的股票，
+但只在大盘处于上升趋势时参与。
+
+这是：
+
+动量
+趋势跟踪
+风险控制的组合。
+
+一、Universe（股票池）
+
+建议：
+
+NASDAQ100成分股
+
+因为：
+
+流动性极强
+动量效应明显
+AI时代收益高
+
+
+二、动量定义
+
+使用：
+
+12个月收益率
+
+公式：
+
+Momentum Score =
+过去252交易日收益率
+剔除最近21天
+
+即：
+
+(P[t-21] / P[t-252]) - 1
+
+原因：
+
+避免短期反转效应
+
+这是机构经典做法。
+
+三、选股规则
+
+每月第一个交易日：
+
+计算所有股票动量
+排序
+选择前10名
+四、趋势过滤（核心）
+
+只有：
+
+SPY > MA200
+
+时才允许持仓。
+
+否则：
+
+全仓现金
+
+
+五、个股趋势过滤（强烈推荐）
+
+进一步过滤：
+
+只有：
+
+个股价格 > 自身MA200
+
+才允许买入。
+
+否则：
+
+空缺仓位保持现金
+
+六、权重
+
+推荐：
+
+Equal Weight
+每只10%
+
+不要市值加权。
+
+因为：
+
+动量策略核心在：
+
+中等市值成长股
+爆发性股票
+七、调仓频率
+
+推荐：
+
+Monthly（月度）
+
+因为：
+
+动量变化较快。
+
+八、退出规则
+
+如果股票：
+
+跌出Top10
+或者：
+跌破MA200
+
+下个月调仓时卖出。
+
+九、可选增强（高级版）
+波动率过滤
+
+剔除：
+
+90天波动率最高的20%
+
+避免：
+
+Meme股
+暴雷股
+行业限制
+
+单行业最大：
+
+40%
+
+否则：
+
+AI牛市容易全仓半导体
+ATR仓位控制
+
+高波动股票：
+
+降低权重
+
+机构常用。
+
+十、策略特点
+优点	缺点
+长期收益极高	回撤仍然不小
+明显强于Buy & Hold	换手率高
+能避开大熊市	税务复杂
+AI时代特别强	容易追高
+十一、Claude Code 回测 Prompt（策略2）
+Strategy Name:
+Top10 Momentum with MA200 Filter
+
+Universe:
+- Current and historical NASDAQ100 constituents
+- Minimum market cap: 5B
+- Minimum average daily dollar volume: 50M
+
+Momentum Formula:
+- 12-month return excluding most recent month
+
+Momentum Score:
+(P[t-21] / P[t-252]) - 1
+
+Selection:
+- Rank all stocks by momentum score
+- Select top 10 stocks
+
+Individual Trend Filter:
+- Only buy stocks with:
+    Close > 200-day moving average
+
+Market Trend Filter:
+- Only hold positions if:
+    SPY close > SPY 200-day moving average
+
+Otherwise:
+- Move to cash or SGOV
+
+Portfolio Construction:
+- Equal weight
+- Max 10 positions
+
+Rebalancing:
+- Monthly
+- First trading day of each month
+
+Execution:
+- Execute at next-day open
+
+Risk Controls:
+- Optional:
+    Exclude top 20% highest volatility stocks
+    Max sector exposure 40%
+
+Backtest Settings:
+- Start date: 2000-01-01
+- Include dividends
+- Transaction cost: 0.05%
+- Slippage: 0.02%
+
+Metrics:
+- CAGR
+- Max Drawdown
+- Sharpe Ratio
+- Sortino Ratio
+- Win Rate
+- Rolling Returns
+- Exposure %
+- Turnover
+
+Benchmarks:
+- SPY
+- QQQ
+- SOXX
+
+
+
+这个第三策略，我会按照：
+
+“如果一个真正成功、活得久的量化基金经理来设计”
+
+的逻辑去做。
+
+重点不是：
+
+回测最好看
+
+而是：
+
+长期可生存 + 能穿越周期 + 能持续复利
+
+很多网上策略的问题是：
+
+参数过拟合
+因子冲突
+风控互相打架
+牛市神、熊市死
+
+真正机构不会这样做。
+
+先评估：哪些建议应该保留？
+一、合理且兼容的部分（保留）
+
+这些可以形成：
+
+“多层过滤”
+
+逻辑一致。
+
+1. 动量（核心 alpha）
+
+必须保留。
+
+因为：
+
+长期最稳定有效的因子之一就是：
+
+Momentum
+2. MA200 市场过滤（必须）
+
+这是：
+
+生存机制
+
+很多顶级 CTA / Trend Following 基金都类似。
+
+目的不是：
+
+抓顶部
+
+而是：
+
+避开毁灭性熊市
+3. 个股 MA200（保留）
+
+避免：
+
+买到已经崩掉的股票
+
+这是合理的二级过滤。
+
+4. 波动率过滤（保留）
+
+非常重要。
+
+因为：
+
+很多极端动量股：
+
+波动太大
+容易暴死
+
+真正基金不会纯追最疯的。
+
+5. 行业集中限制（必须）
+
+否则：
+
+AI牛市里：
+
+全仓半导体
+
+这不是量化，
+这是：
+
+单一行业赌博
+6. Equal Weight（保留）
+
+对动量策略：
+
+通常优于市值加权
+
+因为：
+
+可以提高 alpha 暴露
+二、不建议加入的部分（删除）
+1. Kelly Formula（删除）
+
+理论优秀，
+实战危险。
+
+原因：
+
+对未来收益率极敏感
+容易过度杠杆
+回撤失控
+
+真正长期活下来的基金：
+
+很少满 Kelly
+
+通常：
+
+0.25 Kelly
+甚至更低。
+2. 动态杠杆（删除）
+
+除非：
+
+做机构级风险模型
+有实时波动控制
+
+否则：
+
+普通回测很容易虚高。
+
+3. LEAP Call（删除）
+
+这已经不是：
+
+股票动量
+
+而是：
+
+隐含波动率交易
+
+逻辑不同。
+
+4. 宏观过滤太多（简化）
+
+例如：
+
+利率
+美元指数
+PMI
+通胀
+
+问题：
+
+因子冲突
+
+很多时候：
+
+动量已经反映宏观
+
+加太多：
+会导致：
+
+过拟合
+信号延迟
+所以第三策略应该是什么？
+“机构级趋势动量组合”
+
+核心思想：
+
+只参与强趋势，
+避免系统性崩盘，
+控制单一风险暴露，
+让收益曲线长期向右上。
+
+这才是成熟基金逻辑。
+
+策略3：Institutional Momentum Rotation
+
+（机构级动量轮动）
+
+一、Universe
+
+仅限：
+
+NASDAQ100 + SP500 交集中的高流动性股票
+
+条件：
+
+条件	要求
+市值	> 10B
+日均成交额	> 100M
+股价	> $10
+IPO时间	> 1年
+
+原因：
+
+避免：
+
+小票
+Meme
+数据污染
+二、核心因子：Dual Momentum
+
+使用：
+
+中期动量 + 长期趋势
+动量公式
+
+使用：
+
+12-1 Momentum
+
+即：
+
+Momentum=
+P
+t−252
+	​
+
+P
+t−21
+	​
+
+	​
+
+−1
+
+意义：
+
+避开短期反转
+抓机构持续建仓
+三、市场趋势过滤（一级风控）
+
+只有：
+
+SPY > MA200
+
+时允许持仓。
+
+否则：
+
+100%进入：
+
+SGOV
+或现金。
+四、个股趋势过滤（二级风控）
+
+个股必须：
+
+Close > MA200
+
+否则不能买。
+
+五、波动率过滤（三级风控）
+
+剔除：
+
+90天历史波动率最高的20%
+
+原因：
+
+避免：
+
+暴雷
+Meme股
+Gamma squeeze
+六、行业风险限制（四级风控）
+
+单行业：
+
+最大40%
+
+例如：
+
+如果Top10里：
+
+7个半导体
+
+只允许：
+
+前4个进入
+
+剩余位置：
+
+顺延给下一名。
+七、组合构建
+
+最终：
+
+持有10只股票
+
+采用：
+
+Equal Weight
+
+每只10%。
+
+八、调仓机制
+月度调仓
+
+每月第一个交易日：
+
+重新计算动量
+更新排名
+检查MA200
+检查行业限制
+检查波动率
+缓冲区机制（非常重要）
+
+为了降低换手：
+
+只有：
+
+掉出前15名
+
+才卖出。
+
+新股票必须：
+
+进入前8名
+
+才买入。
+
+这是很多基金真实在用的：
+
+Buffer Zone
+
+可以大幅减少：
+
+来回打脸
+手续费
+噪音交易
+九、仓位控制（机构版）
+波动率目标（推荐）
+
+目标：
+
+年化波动率 15%
+
+如果组合波动率太高：
+
+自动降低仓位
+剩余持有SGOV
+
+这是真正机构常见做法。
+
+简化实现
+
+例如：
+
+组合波动率	股票仓位
+<15%	100%
+15~20%	80%
+>20%	60%
+十、退出机制（黑天鹅保护）
+
+如果：
+
+SPY单日跌幅 > 5%
+
+则：
+
+下一交易日：
+
+减仓50%
+
+如果：
+
+连续两天触发
+
+则：
+
+全部转现金。
+
+这个机制不是为了提高收益，
+
+而是：
+
+防止灾难性尾部风险。
+十一、为什么这个版本更像真正基金？
+
+因为它同时考虑：
+
+维度	是否覆盖
+Alpha	动量
+Beta控制	MA200
+Tail Risk	黑天鹅保护
+集中风险	行业限制
+波动控制	Vol Target
+交易成本	Buffer Zone
+流动性	大市值过滤
+
+这是成熟体系。
+
+十二、Claude Code 回测 Prompt（机构版）
+Strategy Name:
+Institutional Momentum Rotation
+
+Universe:
+- Stocks in both NASDAQ100 and SP500
+- Market cap > 10B
+- Average daily dollar volume > 100M
+- Price > $10
+- IPO age > 1 year
+
+Momentum Formula:
+12-month return excluding most recent month
+
+Momentum Score:
+(P[t-21] / P[t-252]) - 1
+
+Market Regime Filter:
+- Only hold equities if:
+    SPY close > 200-day moving average
+- Otherwise allocate 100% to SGOV
+
+Individual Trend Filter:
+- Only buy stocks where:
+    Close > 200-day moving average
+
+Volatility Filter:
+- Calculate 90-day historical volatility
+- Exclude top 20% most volatile stocks
+
+Sector Constraint:
+- Maximum sector exposure = 40%
+
+Selection:
+- Rank remaining stocks by momentum
+- Hold top 10 equally weighted
+
+Rebalancing:
+- Monthly
+- First trading day of month
+
+Buffer Rules:
+- Existing holdings remain until rank < 15
+- New positions only entered if rank <= 8
+
+Volatility Targeting:
+- Target portfolio annualized volatility = 15%
+
+Position Scaling:
+- If portfolio vol < 15%:
+    Equity exposure = 100%
+- If portfolio vol between 15%-20%:
+    Equity exposure = 80%
+- If portfolio vol > 20%:
+    Equity exposure = 60%
+- Remaining capital allocated to SGOV
+
+Crash Protection:
+- If SPY daily return < -5%:
+    Reduce equity exposure by 50%
+- If triggered two consecutive days:
+    Move fully to SGOV
+
+Execution:
+- Trade at next-day open
+
+Backtest Settings:
+- Start date: 2000-01-01
+- Include dividends
+- Transaction cost = 0.05%
+- Slippage = 0.02%
+
+Performance Metrics:
+- CAGR
+- Max Drawdown
+- Sharpe Ratio
+- Sortino Ratio
+- Calmar Ratio
+- Rolling Returns
+- Monthly Hit Rate
+- Turnover
+- Exposure %
+
+Benchmarks:
+- SPY
+- QQQ
+- SOXX
