@@ -1,0 +1,41 @@
+{
+  "data_dir": "data",
+  "default_universe": ["NVDA", "MSFT", "AAPL", "AVGO", "AMD", "AMZN", "GOOGL", "META", "QQQ", "SPY"],
+  "benchmarks": ["SPY", "QQQ"],
+  "execution": {
+    "mode": "paper",
+    "max_position_pct": 0.15,
+    "max_order_notional": 25000,
+    "max_portfolio_heat": 0.85
+  },
+  "portfolio": {
+    "current_weights": {
+      "NVDA": 0.10,
+      "MSFT": 0.10,
+      "QQQ": 0.20
+    },
+    "default_value": 100000
+  },
+  "providers": {
+    "sec_user_agent": "DataWhale research app your_email@example.com",
+    "prefer_openbb": false,
+    "prefer_yahooquery": false,
+    "external_refresh_mode": "manual"
+  },
+  "universe_filter": {
+    "min_price": 5.0,
+    "min_avg_dollar_volume": 5000000,
+    "max_stale_days": 10,
+    "social_exception_score": 85,
+    "social_exception_mentions": 100,
+    "max_working_symbols": 500,
+    "priority_symbols": ["CIEN", "COHR", "LITE", "FN", "GLW", "ANET", "NVDA", "AVGO", "AMD"],
+    "priority_keywords": ["optical", "photonics", "transceiver", "datacenter", "semiconductor", "artificial intelligence"]
+  },
+  "ibkr": {
+    "host": "127.0.0.1",
+    "port": 7497,
+    "client_id": 11,
+    "account_id": "YOUR_IBKR_ACCOUNT_ID"
+  }
+}
